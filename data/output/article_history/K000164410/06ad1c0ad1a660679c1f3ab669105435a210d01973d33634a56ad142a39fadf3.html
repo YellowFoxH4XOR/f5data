@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164410: BIG-IQ ASM and update signature downloads fail with &quot;Connection reset&quot; on direct connections to callhome.f5.com</title>
+<meta name="description" content="Support Solution: BIG-IQ ASM and update signature downloads fail with &quot;Connection reset&quot; on direct connections to callhome.f5.com — BIG-IQ ASM attack signature downloads, and other signature updates that use the same code path, fail when BIG-IQ connects directly to callhome.f5.com without a proxy. The remote endpoint resets the…">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164410">
+</head>
+<body>
+<header>
+<h1>K000164410: BIG-IQ ASM and update signature downloads fail with &quot;Connection reset&quot; on direct connections to callhome.f5.com</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Published</dt><dd>2026-11-30</dd>
+<dt>Updated</dt><dd>2026-11-30</dd>
+<dt>Applies to</dt><dd><ul><li>BIG-IQ</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164410">https://my.f5.com/manage/s/article/K000164410</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>BIG-IQ ASM attack signature downloads, and other signature updates that use the same code path, fail when BIG-IQ connects directly to callhome.f5.com without a proxy. The remote endpoint resets the connection immediately after the ClientHello.</p>
+<p>Symptoms:</p>
+<ul><li>Scheduled or manual ASM signature downloads do not complete, and no new signatures are installed.</li><li>Packet capture between the BIG-IP and callhome.f5.com (159.60.134.92) will show that after the TCP three-way handshake completes, the BIG-IQ sends a TLS ClientHello, the remote side replies with ACK, then RST. No ServerHello is received. Further inspection of TLS ClientHello will reveal that no SNI extension is sent.</li><li>Signature updates through a configured proxy succeed.</li></ul>
+<p>The following signature update types use the same code path and are reported to fail the same way: bot signatures, server technologies, browser challenges, threat campaigns, and AFM signature updates.</p>
+<p>Error messages in /var/log/restjavad.log on BIG-IQ:</p>
+<p><span style="font-family: courier new, courier, monospace;">[ERROR][26 Oct 2026 12:00:00 UTC][/cm/asm/tasks/signatures/update-signatures/57416076-4577-4e47-a030-7e2548a27da1/worker UpdateSignatureFilesTaskWorker] external adapter failed in fetching product version X.Y.Z.</span><br><span style="font-family: courier new, courier, monospace;">[ERROR][26 Oct 2026 12:00:00 UTC][/cm/asm/tasks/signatures/update-signatures/57416076-4577-4e47-a030-7e2548a27da1/worker UpdateSignatureFilesTaskWorker] AxisFault</span><br><span style="font-family: courier new, courier, monospace;"> faultCode: {<a href="http://schemas.xmlsoap.org/soap/envelope/" target="_blank" rel="noopener noreferrer">http://schemas.xmlsoap.org/soap/envelope/</a>}Server.userException</span><br><span style="font-family: courier new, courier, monospace;"> faultSubcode:</span><br><span style="font-family: courier new, courier, monospace;"> faultString: java.net.SocketException: Connection reset</span></p>
+<h2>Environment</h2>
+<ul><li>BIG-IQ CM</li><li>Web Application Security (ASM) attack signature updates, and the other signature update types.</li><li>BIG-IQ connects directly to callhome.f5.com over HTTPS/443. No proxy is configured for the signature scheduler.</li></ul>
+<h2>Cause</h2>
+<p>After F5 changed the public IP address for callhome.f5.com (see <a href="https://my.f5.com/manage/s/article/K000163521" target="_blank" rel="noopener noreferrer">K000163521</a>), the API started requiring connections to present an SNI. BIG-IQ does not include SNI in the TLS ClientHello for direct (non-proxy) connections to callhome.f5.com. The remote service resets connections whose ClientHello has no SNI, which causes the handshake to fail and the signature download to fail. F5 PD has raised BIG-IQ bug ID2716013 for this.</p>
+<h2>Answer/Recommended Actions</h2>
+<p>Confirm the symptom. Check /var/log/restjavad.log for the UpdateSignatureFilesTaskWorker errors listed above. Confirm that no proxy is configured for the signature scheduler.</p>
+<p>Rule out network and DNS issues. Follow K000163521 to confirm that firewall allow lists, proxy policies, and DNS caches reflect the current callhome.f5.com address.</p>
+<p>Options to resolve the issue are:<br><br><strong>A. Apply a workaround</strong>: route signature downloads through a proxy.</p>
+<p>    1. Create or confirm a proxy object under SYSTEM &gt; PROXIES on BIG-IQ.<br>    2. Select that proxy under Configuration &gt; SECURITY &gt; Threat Intelligence &gt; Web Application Security &gt; SIGNATURE FILES &gt; Signature Files List : Settings.<br>    3. Alternatively, set the proxy on the scheduler with the following command, replacing <strong><em>f5-proxy</em></strong> with your proxy object name. The proxy must be able to reach callhome.f5.com:</p>
+<p>        <span style="background-color: #f1f1f1;">restcurl cm/asm/signatures/schedule-update -X PATCH -d &#39;{&quot;proxyName&quot;:&quot;f5-proxy&quot;}&#39;</span></p>
+<p><strong>B. Apply the fix: </strong>install either an EHF or a JAR:</p>
+<ul><li>Engineering Hotfix (EHF): Contact F5 Support and request for an EHF.</li><li>Version-specific JAR: Contact F5 Support and request for a fix to be delivered as a JAR file built for a specific BIG-IQ version. A JAR built for one version does not work on other versions. Follow the instructions provided by F5 Support.</li></ul>
+<p>Verify. After applying the workaround or fix, run an ASM signature download from the BIG-IQ UI or the scheduler. Confirm that the download completes and that the UpdateSignatureFilesTaskWorker errors no longer appear in /var/log/restjavad.log.</p>
+<h2>Additional Information</h2>
+<p>None.</p>
+</article>
+</body>
+</html>
