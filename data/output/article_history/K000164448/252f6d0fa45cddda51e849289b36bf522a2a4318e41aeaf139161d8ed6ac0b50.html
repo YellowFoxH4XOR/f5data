@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164448: APM: ACCESS::respond in ACCESS_POLICY_COMPLETED Replaces the Default APM Response and Omits F5_ST; Insert Custom Cookies in HTTP_RESPONSE_RELEASE Instead</title>
+<meta name="description" content="Support Solution: APM: ACCESS::respond in ACCESS_POLICY_COMPLETED Replaces the Default APM Response and Omits F5_ST; Insert Custom Cookies in HTTP_RESPONSE_RELEASE Instead — When an iRule calls ACCESS::respond in the ACCESS_POLICY_COMPLETED event after a successful APM policy evaluation (policy result &quot;allow&quot;), the custom response is sent, but APM&#x27;s default response is…">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164448">
+</head>
+<body>
+<header>
+<h1>K000164448: APM: ACCESS::respond in ACCESS_POLICY_COMPLETED Replaces the Default APM Response and Omits F5_ST; Insert Custom Cookies in HTTP_RESPONSE_RELEASE Instead</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Published</dt><dd>2026-12-02</dd>
+<dt>Updated</dt><dd>2026-12-02</dd>
+<dt>Applies to</dt><dd><ul><li>BIG-IP</li><li>BIG-IP APM: 17.1.3</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164448">https://my.f5.com/manage/s/article/K000164448</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>When an iRule calls <span>ACCESS::respond</span> in the <span>ACCESS_POLICY_COMPLETED</span> event after a successful APM policy evaluation (policy result &quot;allow&quot;), the custom response is sent, but APM&#39;s default response is not. The <strong>F5_ST</strong> cookie is not set, and the default APM response headers and session cleanup instructions are omitted. The <strong>MRHSession</strong> cookie still tracks the server-side authentication state.</p>
+<p>Example iRule that produces this behavior:</p>
+<p><code>when ACCESS_POLICY_COMPLETED {<br>if {[ACCESS::policy result] == &quot;allow&quot;} {<br>ACCESS::respond 302 &quot;Location&quot; [ACCESS::session data get &quot;session.server.landinguri&quot;] &quot;Connection&quot; &quot;Close&quot; &quot;Set-Cookie&quot; &quot;custom_cookie=12345&quot;<br>}<br>}</code></p>
+<h2>Environment</h2>
+<ul><li>
+<p>BIG-IP APM 17.1.3</p>
+</li><li>
+<p>Simple APM per-session policy: default login page, local database user authentication, ALLOW terminal</p>
+</li><li>
+<p>iRule using <span>ACCESS::respond</span> in <span>ACCESS_POLICY_COMPLETED</span> after an &quot;allow&quot; policy result</p>
+</li><li>
+<p>Custom response: HTTP 302 with Location (landing URI from session data), Connection: Close, and a custom Set-Cookie header</p>
+</li></ul>
+<h2>Cause</h2>
+<p><span>ACCESS::respond</span> called in <span>ACCESS_POLICY_COMPLETED</span> generates a new HTTP response that completely replaces APM&#39;s native response. The native response carries the <strong>F5_ST</strong> cookie, the anti-caching headers, and the session cleanup instructions. Because the iRule&#39;s response replaces it, these elements are not sent. <strong>MRHSession</strong> still tracks the server-side authentication state.</p>
+<h2>Answer/Recommended Actions</h2>
+<p>Do not use <span>ACCESS::respond</span> only to add a custom cookie. Instead, set a session flag in <span>ACCESS_POLICY_COMPLETED</span> when the policy result is &quot;allow&quot;, then insert the cookie in <span>HTTP_RESPONSE_RELEASE</span>. This adds the cookie to APM&#39;s native response, so APM&#39;s response elements are preserved.</p>
+<p>Example iRule (verified on BIG-IP APM 17.1.3, with the logout handling described below):</p>
+<p><code>when ACCESS_POLICY_COMPLETED {<br>if { [ACCESS::policy result] eq &quot;allow&quot; } {<br>ACCESS::session data set &quot;session.custom_cookie_flag&quot; &quot;1&quot;<br>}<br>}<br><br>when HTTP_RESPONSE_RELEASE {<br>if { [ACCESS::session data get &quot;session.custom_cookie_flag&quot;] == 1 } {<br>HTTP::cookie insert name &quot;custom_cookie&quot; value &quot;&lt;value&gt;&quot; path &quot;/&quot;<br>HTTP::cookie secure &quot;custom_cookie&quot; enable<br>HTTP::cookie httponly &quot;custom_cookie&quot; enable<br>ACCESS::session data set &quot;session.custom_cookie_flag&quot; &quot;0&quot;<br>}<br>}</code></p>
+<p>Notes for this configuration:</p>
+<ul><li>
+<p>Replace <span>&lt;value&gt;</span> with the value required by the application. Do not manually create or add the F5_ST cookie.</p>
+</li><li>
+<p>Set the Secure and HttpOnly attributes on the custom cookie as the application requires.</p>
+</li><li>
+<p>Resetting the flag to 0 prevents the cookie from being re-inserted on every response.</p>
+</li><li>
+<p>To remove the custom cookie at logout, handle the logout URI (for example, <span>/logout.html</span>) in <span>HTTP_REQUEST</span> with <span>HTTP::respond</span> that includes Set-Cookie deletion headers for <strong>custom_cookie</strong> and the APM cookies used by the policy, then call <span>ACCESS::session remove</span> for the session ID. The cookie list and logout behavior depend on the policy configuration, so review them before use.</p>
+</li><li>
+<p>After the change, validate that MRHSession, F5_ST, the redirect, and the default headers are present. Test authentication, logout, timeout, reauthentication, and browser navigation.</p>
+</li></ul>
+<h2>Additional Information</h2>
+<ul><li>
+<p>Per the ACCESS::respond reference, ACCESS&#39;s default response closes the connection. When <span>ACCESS::respond</span> is used, ACCESS no longer closes the connection unless the administrator forces it with a Connection header. It also cancels any forwarding to the backend server. These are the documented reasons the default response is overridden.</p>
+</li><li>
+<p><span>HTTP::cookie</span> cannot be used in <span>HTTP_RESPONSE_RELEASE</span> after a response has already been sent by the iRule. Calling it in that situation raises the error &quot;Can&#39;t call after responding - ERR_NOT_SUPPORTED.&quot; Avoid calling <span>ACCESS::respond</span> or <span>HTTP::respond</span> in the same request flow where the cookie insertion is expected.</p>
+</li><li>
+<p>The behavior was observed on BIG-IP APM 17.1.3. Other versions were not verified.</p>
+</li></ul>
+</article>
+</body>
+</html>

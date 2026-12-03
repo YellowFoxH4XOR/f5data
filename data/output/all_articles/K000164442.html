@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164442: The BIG-IP REST API /mgmt/tm/sys/log endpoint returns an HTTP 400 error when the local time zone, which is ahead of UTC, has reached the next day but UTC has not yet reached</title>
+<meta name="description" content="Support Solution: The BIG-IP REST API /mgmt/tm/sys/log endpoint returns an HTTP 400 error when the local time zone, which is ahead of UTC, has reached the next day but UTC has not yet reached — If a BIG-IP system is configured with a time zone ahead of UTC (UTC+X), such as Asia/Singapore (UTC+8) or Asia/Tokyo (UTC+9), there is a period when the local time zone has reached the next day while…">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164442">
+</head>
+<body>
+<header>
+<h1>K000164442: The BIG-IP REST API /mgmt/tm/sys/log endpoint returns an HTTP 400 error when the local time zone, which is ahead of UTC, has reached the next day but UTC has not yet reached</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Published</dt><dd>2026-12-02</dd>
+<dt>Updated</dt><dd>2026-12-02</dd>
+<dt>Applies to</dt><dd><ul><li>BIG-IP</li><li>BIG-IP LTM: 21.X.X, 17.X.X, 16.X.X, 21.1.X, 21.1.0, 21.0.X, 21.0.0, 17.5.X, 17.5.1, 17.5.0, 17.1.X, 17.1.3, 17.1.2, 17.1.1, 17.1.0, 17.0.X, 17.0.0, 16.1.X, 16.1.6, 16.1.5, 16.1.4, 16.1.3, 16.1.2, 16.1.1, 16.1.0, 16.0.X, 16.0.1, 16.0.0</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164442">https://my.f5.com/manage/s/article/K000164442</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>If a BIG-IP system is configured with a time zone ahead of UTC (UTC+X), such as Asia/Singapore (UTC+8) or Asia/Tokyo (UTC+9), there is a period when the local time zone has reached the next day while UTC remains on the previous day. For example, when it is 5:00 AM in UTC+8, it is still 9:00 PM on the previous day in UTC.</p>
+<p>When a user accesses the /mgmt/tm/sys/log endpoint during this period, the API request returns an HTTP 400 error (as described in K41550738, the time range for this endpoint must be specified in UTC). However, the error occurs even when the specified UTC range is valid and logs have already been generated locally during that period.</p>
+<p>For example, the local time was November 23 at 5:16 AM (UTC+8), corresponding to November 22 at 9:16 PM UTC. A request to retrieve logs from 2026-11-22T17:00:00Z to the current time returned the following error:</p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">$ date</span></p>
+<p style="margin: 0;"><span style="font-family: &#39;courier new&#39;, courier, monospace;">Mon Nov 23 05:16:16 +08 2026</span></p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">$ curl -k -u admin &quot;https://localhost/mgmt/tm/sys/log/ltm/stats?options=range,2026-11-22T17:00:00Z--indefinite,lines,50&quot;</span></p>
+<p style="margin: 0;"><span style="font-family: &#39;courier new&#39;, courier, monospace;">{&quot;code&quot;:400,&quot;message&quot;:&quot;No log message found that matches query. File may be empty\n&quot;,&quot;errorStack&quot;:[],&quot;apiError&quot;:3}</span></p>
+<p>However, after the local time passed 8:00 AM, meaning that UTC had also reached the same calendar date, the query completed successfully.</p>
+<h2>Environment</h2>
+<ul><li>
+<p>BIG-IP</p>
+</li><li>iControl REST API</li><li>System in a time zone ahead of UTC</li></ul>
+<h2>Cause</h2>
+<p>The issue is tracked under Bug ID2769097.</p>
+<h2>Answer/Recommended Actions</h2>
+<p>Until a fix is available, use one of the following workarounds:</p>
+<p><strong>Option 1</strong>: Set the BIG-IP time zone to UTC</p>
+<p>This eliminates the issue by removing the date mismatch between the local time zone and UTC:</p>
+<p><span style="background-color: #f1f1f1;"># tmsh modify sys ntp timezone UTC</span></p>
+<p style="margin: 0;"><span style="background-color: #f1f1f1;"># tmsh load sys config</span></p>
+<p><span style="color: #15891f;"><em><strong>Note</strong>: After this change, all log timestamps will be displayed in UTC. No reboot is required.</em></span></p>
+<p><strong>Option 2</strong>: Query the logs through the /mgmt/tm/util/bash endpoint</p>
+<p>This workaround bypasses the affected /mgmt/tm/sys/log endpoint and reads the log files directly.</p>
+<p>To retrieve the last 50 lines of /var/log/ltm:</p>
+<p><span style="background-color: #f1f1f1;">$ curl -sk -u &#39;&lt;user&gt;:&lt;password&gt;&#39; \<br>  -H &#39;Content-Type: application/json&#39; \<br>  -X POST &#39;https://&lt;BIG-IP&gt;/mgmt/tm/util/bash&#39; \<br>  -d &#39;{&quot;command&quot;:&quot;run&quot;,&quot;utilCmdArgs&quot;:&quot;-c \&quot;tail -50 /var/log/ltm\&quot;&quot;}&#39;</span></p>
+<p>For time-based filtering:</p>
+<p><span style="background-color: #f1f1f1;">$ curl -sk -u &#39;&lt;user&gt;:&lt;password&gt;&#39; \<br>  -H &#39;Content-Type: application/json&#39; \<br>  -X POST &#39;https://&lt;BIG-IP&gt;/mgmt/tm/util/bash&#39; \<br>  -d &#39;{&quot;command&quot;:&quot;run&quot;,&quot;utilCmdArgs&quot;:&quot;-c \&quot;grep &#39;\&#39;&#39;Nov 22 17:&#39;\&#39;&#39; /var/log/ltm | tail -50\&quot;&quot;}&#39;</span></p>
+<p>This approach is not affected by the date-parsing issue in the /mgmt/tm/sys/log endpoint.</p>
+<p><strong>Option 3</strong>: Schedule log queries outside the affected time window</p>
+<p>If the previous options are not feasible, avoid querying /mgmt/tm/sys/log during the daily gap between local midnight and midnight UTC.</p>
+<p>For example, in Asia/Tokyo (UTC+9), the affected period is from 00:00 to 09:00 local time. Queries submitted after 09:00 JST should work normally.</p>
+<h2>Additional Information</h2>
+<p>None</p>
+</article>
+</body>
+</html>

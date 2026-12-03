@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K50528306: HTTPS connections may fail with TCP reset when pool members require SNI</title>
+<meta name="description" content="Support Solution: HTTPS connections may fail with TCP reset when pool members require SNI — HTTPS pool members send a TCP reset immediately after receiving the TLS Client Hello from BIG-IP LTM. This commonly occurs when the backend pool member accepts handshakes only for a specific server…">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K50528306">
+</head>
+<body>
+<header>
+<h1>K50528306: HTTPS connections may fail with TCP reset when pool members require SNI</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Published</dt><dd>2019-05-15</dd>
+<dt>Updated</dt><dd>2026-12-01</dd>
+<dt>Applies to</dt><dd><ul><li>BIG-IP</li><li>BIG-IP LTM</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K50528306">https://my.f5.com/manage/s/article/K50528306</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>HTTPS pool members send a TCP reset immediately after receiving the TLS Client Hello from BIG-IP LTM. This commonly occurs when the backend pool member accepts handshakes only for a specific server name.</p>
+<p>The <strong>/var/log/ltm</strong> file logs messages similar to the following example:</p>
+<p>info tmm[&lt;PID&gt;]: 01260013:6: SSL Handshake failed for TCP &lt;client_IP&gt;:&lt;client_port&gt; -&gt; &lt;virtual_IP&gt;:&lt;virtual_port&gt;</p>
+<h2>Environment</h2>
+<ul><li>
+<p>BIG-IP LTM</p>
+</li><li>
+<p>HTTPS pool members that require TLS Server Name Indication (SNI)</p>
+</li></ul>
+<h2>Cause</h2>
+<p>By default, the Server SSL profile sets <strong>server-name</strong> to <strong>none</strong> and does not include the TLS <strong>server_name</strong> extension in the Client Hello, even when a virtual server accepts multiple client SNI names. The backend pool member resets the connection after the Client Hello if the Server SSL profile does not send a server name the backend accepts.</p>
+<h2>Recommended Actions</h2>
+<ul><li>
+<p><a target="_blank" rel="noopener noreferrer" href="#A1">Determining if the pool member requires SNI</a></p>
+</li><li>
+<p><a target="_blank" rel="noopener noreferrer" href="#SNIEnabled">Checking if the Server SSL profile is configured for SNI</a></p>
+</li><li>
+<p><a target="_blank" rel="noopener noreferrer" href="#A3">Configuring the Server SSL profile to use SNI</a></p>
+</li><li>
+<p><a target="_blank" rel="noopener noreferrer" href="#A4">Configuring a virtual server that accepts multiple client SNI names (optional)</a></p>
+</li></ul>
+<h3>Determining if the pool member requires SNI</h3>
+<p>If you cannot verify the pool member configuration directly, test whether the server requires SNI using <strong>openssl s_client</strong>:</p>
+<ol><li>
+<p>Log in to the Advanced Shell (<strong>bash</strong>). If you are at the <strong>(tmos) #</strong> prompt, type <strong>q</strong> to exit to <strong>bash</strong>.</p>
+</li><li>
+<p>Test the connection to the pool member without SNI:<br><span style="font-family: monospace;color: #333333;">(echo -e &quot;GET / HTTP/1.1\nHost: &lt;server_name&gt;\nConnection: Close\n\n&quot;;sleep 1) | openssl s_client -quiet -crlf -connect &lt;pool_member_IP&gt;:&lt;pool_member_port&gt;</span> <br>For example:<br><span style="font-family: monospace;color: #333333;">(echo -e &quot;GET / HTTP/1.1\nHost: example.com\nConnection: Close\n\n&quot;;sleep 1) | openssl s_client -quiet -crlf -connect 192.168.10.10:443</span> <br><strong>Note:</strong> If the connection resets or returns an <strong>HTTP/1.1 403 Forbidden</strong> response, the server likely requires SNI. Example Apache output when SNI is required:<br><span style="font-family: monospace;color: #333333;">depth=0 CN = pool-vm6958<br>verify error:num=18:self signed certificate<br>verify return:1<br>depth=0 CN = pool-vm6958<br>verify return:1<br>HTTP/1.1 403 Forbidden<br>Date: Fri, 15 Mar 2019 22:15:08 GMT<br>Server: Apache/2.4.29 (Ubuntu)<br>Content-Length: 429<br>Connection: close<br>Content-Type: text/html; charset=iso-8859-1<br>&lt;!DOCTYPE HTML PUBLIC &quot;-//IETF//DTD HTML 2.0//EN&quot;&gt;<br>&lt;html&gt;&lt;head&gt;<br>&lt;title&gt;403 Forbidden&lt;/title&gt;<br>&lt;/head&gt;&lt;body&gt;<br>&lt;h1&gt;Forbidden&lt;/h1&gt;<br>&lt;p&gt;You don&#39;t have permission to access /test<br>on this server.&lt;br /&gt;<br>Reason: The client software did not provide a hostname using Server Name Indication (SNI), which is required to access this server.&lt;br /&gt;<br>&lt;/p&gt;<br>&lt;hr&gt;<br>&lt;address&gt;Apache/2.4.29 (Ubuntu) Server at example.com Port 443&lt;/address&gt;<br>&lt;/body&gt;&lt;/html&gt;</span></p>
+</li><li>
+<p>Test the connection to the pool member with SNI:<br><span style="font-family: monospace;color: #333333;">(echo -e &quot;GET / HTTP/1.1\nHost: &lt;server_name&gt;\nConnection: Close\n\n&quot;;sleep 1) | openssl s_client -quiet -crlf -connect &lt;pool_member_IP&gt;:&lt;pool_member_port&gt; -servername &lt;server_name&gt;</span> <br>For example:<br><span style="font-family: monospace;color: #333333;">(echo -e &quot;GET / HTTP/1.1\nHost: example.com\nConnection: Close\n\n&quot;;sleep 1) | openssl s_client -quiet -crlf -connect 192.168.10.10:443 -servername </span> <a target="_blank" rel="noopener noreferrer" href="http://www.example.com"> <span style="font-family: monospace;color: #333333;">www.example.com</span> </a> <br><strong>Note:</strong> If the connection succeeds, the server requires SNI. Example successful output:<br><span style="font-family: monospace;color: #333333;">depth=0 CN = pool-vm6958<br>verify error:num=18:self signed certificate<br>verify return:1<br>depth=0 CN = pool-vm6958<br>verify return:1<br>HTTP/1.1 200 OK<br>Date: Fri, 15 Mar 2019 22:10:15 GMT<br>Server: Apache/2.4.29 (Ubuntu)<br>Last-Modified: Fri, 15 Mar 2019 20:55:53 GMT<br>ETag: &quot;30-5842843bfae96&quot;<br>Accept-Ranges: bytes<br>Content-Length: 48<br>Connection: close<br>##############<br>www.example.com<br>##############</span></p>
+</li></ol>
+<h3>Checking if the Server SSL profile is configured for SNI</h3>
+<p>When using a Server SSL profile, the BIG-IP system acts as a TLS client to the pool member. Inspect the profile using the Configuration utility, <strong>tmsh</strong>, or a packet capture.</p>
+<p><strong>Verifying Server SSL profile settings using the Configuration utility</strong></p>
+<ol><li>
+<p>Log in to the Configuration utility.</p>
+</li><li>
+<p>Go to <strong>Local Traffic</strong> &gt; <strong>Profiles</strong> &gt; <strong>SSL</strong> &gt; <strong>Server</strong>.</p>
+</li><li>
+<p>Select the Server SSL profile.</p>
+</li><li>
+<p>For <strong>Configuration</strong>, select <strong>Advanced</strong>.</p>
+</li><li>
+<p>Review <strong>Server Name</strong>. If the field is blank, BIG-IP does not send TLS SNI in the Client Hello.</p>
+</li></ol>
+<p><strong>Verifying Server SSL profile settings using tmsh</strong></p>
+<ol><li>
+<p>Log in to <strong>tmsh</strong>:<br><span style="font-family: monospace;color: #333333;">tmsh</span></p>
+</li><li>
+<p>Check the <strong>server-name</strong> setting, replacing <strong>&lt;profile_name&gt;</strong> with the Server SSL profile name:<br><span style="font-family: monospace;color: #333333;">list /ltm profile server-ssl &lt;profile_name&gt; { server-name }</span> Output showing <strong>server-name none</strong> confirms SNI is not sent in the Client Hello:<br><span style="font-family: monospace;color: #333333;">ltm profile server-ssl &lt;profile_name&gt; {<br>    server-name none<br>}</span></p>
+</li></ol>
+<p><strong>Confirming SNI status with tcpdump and tshark</strong></p>
+<ol><li>
+<p>Log in to the Advanced shell (<strong>bash</strong>).</p>
+</li><li>
+<p>Start a packet capture, replacing <strong>&lt;pool_member_IP&gt;</strong> and <strong>&lt;pool_member_port&gt;</strong> with the pool member IP address and port:<br><span style="font-family: monospace;color: #333333;">tcpdump -s0 -i 0.0 host &lt;pool_member_IP&gt; and port &lt;pool_member_port&gt; -c 50 -w /var/tmp/&lt;capture_file&gt;.pcap -v</span> <br><strong>Note:</strong> This command writes 50 packets and exits. Press <strong>Ctrl-c</strong> to stop the capture early.</p>
+</li><li>
+<p>Send test traffic that includes the SNI server name to the pool member (for example, using step 3 of <strong>Determining if the pool member requires SNI</strong>).</p>
+</li><li>
+<p>Inspect the capture with <strong>tshark</strong>, replacing <strong>&lt;capture_file&gt;</strong> with the capture file name:<br><span style="font-family: monospace;color: #333333;">tshark -r /var/tmp/&lt;capture_file&gt;.pcap -V -2 -R ssl | grep -A 7 &#39;Extension: server_name&#39;</span> <br><strong>Note:</strong> Empty output confirms SNI is not in use. When SNI is present, output appears similar to:<br><span style="font-family: monospace;color: #333333;">Extension: server_name (len=20)<br>    Type: server_name (0)<br>    Length: 20<br>    Server Name Indication extension<br>        Server Name list length: 18<br>        Server Name Type: host_name (0)<br>        Server Name length: 15<br>        Server Name: www.example.com</span></p>
+</li></ol>
+<h3>Configuring the Server SSL profile to use SNI</h3>
+<p><strong>Using the Configuration utility</strong></p>
+<ol><li>
+<p>Log in to the Configuration utility.</p>
+</li><li>
+<p>Go to <strong>Local Traffic</strong> &gt; <strong>Profiles</strong> &gt; <strong>SSL</strong> &gt; <strong>Server</strong>.</p>
+</li><li>
+<p>Select the Server SSL profile.</p>
+</li><li>
+<p>For <strong>Configuration</strong>, select <strong>Advanced</strong>.</p>
+</li><li>
+<p>For <strong>Server Name</strong>, enter the host name of the pool member.</p>
+</li></ol>
+<p><strong>Using tmsh</strong></p>
+<ol><li>
+<p>Log in to <strong>tmsh</strong>:<br><span style="font-family: monospace;color: #333333;">tmsh</span></p>
+</li><li>
+<p>View the current <strong>server-name</strong> setting, replacing <strong>&lt;profile_name&gt;</strong> with the Server SSL profile name:<br><span style="font-family: monospace;color: #333333;">list /ltm profile server-ssl &lt;profile_name&gt; { server-name }</span></p>
+</li><li>
+<p>Modify the Server SSL profile, replacing <strong>&lt;profile_name&gt;</strong> with the profile name and <strong>&lt;server_name&gt;</strong> with the pool member host name:<br><span style="font-family: monospace;color: #333333;">modify /ltm profile server-ssl &lt;profile_name&gt; { server-name &lt;server_name&gt; }</span> <br>For example:<br><span style="font-family: monospace;color: #333333;">modify /ltm profile server-ssl serverssl_example { server-name example.com }</span></p>
+</li></ol>
+<h3>Configuring a virtual server that accepts multiple client SNI names</h3>
+<p>Use this procedure when a virtual server must accept more than one client SNI name and the backend pool member accepts only specific server names:</p>
+<ol><li>
+<p>Import the certificate and key material for each SNI name.</p>
+</li><li>
+<p>Configure a Client SSL profile for each SNI name the virtual server must support.</p>
+</li><li>
+<p>Set the Client SSL profile for the required fallback SNI name as the default SNI profile where required.</p>
+</li><li>
+<p>Configure the Server SSL profile with the server name the backend pool member accepts (see <a target="_blank" rel="noopener noreferrer" href="#A3">Configuring the Server SSL profile to use SNI</a>).</p>
+</li><li>
+<p>Apply all Client SSL profiles and the Server SSL profile to the virtual server.</p>
+</li><li>
+<p>Test failover to the last-resort pool and verify the TLS handshake for each supported SNI name.</p>
+</li></ol>
+<h2>Additional Information</h2>
+<p>Missing SNI is not the only possible cause when an HTTPS pool member sends a TCP reset immediately after receiving a Client Hello from BIG-IP; packet captures and server tests may be required to confirm.</p>
+<p>Server behavior varies when SNI is missing or invalid: Apache web servers return an HTTP 4xx response when receiving an invalid server name, whereas Microsoft IIS servers (IIS 8.0 and later) send a TCP reset after receiving a Client Hello without a <strong>server_name</strong> TLS extension.</p>
+<ul><li>
+<p><a target="_blank" rel="noopener noreferrer" href="https://my.f5.com/manage/s/article/K39408450">K39408450: Configure a virtual server to present SNI extension to a pool member</a></p>
+</li><li>
+<p><a target="_blank" rel="noopener noreferrer" href="https://my.f5.com/manage/s/article/K000160184">K000160184: How to inject Server Name Extension (SNI) on server-side from BIG-IP perspective based on Client Side SNI</a></p>
+</li></ul>
+<p> </p>
+</article>
+</body>
+</html>
