@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000163384: Application slowness after upgrading BIG-IP with AFM provisioned from v17.5.1.6 to v17.5.1.8/9 due to the tcp-ack-ts DoS vector enforcing a pre-existing low threshold</title>
+<meta name="description" content="Support Solution: Application slowness after upgrading BIG-IP with AFM provisioned from v17.5.1.6 to v17.5.1.8/9 due to the tcp-ack-ts DoS vector enforcing a pre-existing low threshold — After upgrading a BIG-IP system with AFM provisioned from v17.5.1.6 to v17.5.1.9, applications experienced intermittent slowness. A case note attributed the client-visible delay to dropped TCP ACK…">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000163384">
+</head>
+<body>
+<header>
+<h1>K000163384: Application slowness after upgrading BIG-IP with AFM provisioned from v17.5.1.6 to v17.5.1.8/9 due to the tcp-ack-ts DoS vector enforcing a pre-existing low threshold</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Published</dt><dd>2026-09-23</dd>
+<dt>Updated</dt><dd>2026-12-06</dd>
+<dt>Applies to</dt><dd><ul><li>BIG-IP</li><li>BIG-IP AFM: 17.5.1</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000163384">https://my.f5.com/manage/s/article/K000163384</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>After upgrading a BIG-IP system with AFM provisioned from v17.5.1.6 to v17.5.1.9, applications experienced intermittent slowness. A case note attributed the client-visible delay to dropped TCP ACK packets: &quot;the Delay due to dropped ACKs is confirmed as RCA for this case.&quot;</p>
+<p> </p>
+<p>AFM DoS statistics for the `TCP ACK (TS)` vector (`tmctl dos_stat &#39;vector_name=TCP ACK (TS)&#39;`) showed `attack_detected` transitioning from `0` to `1` after the v17.5.1.9 boot, together with rising `drops` and `int_drops` counters. The `/var/log/ltm` log recorded an entry similar to the following, with no corresponding &quot;attack has stopped&quot; entry in the same log window:</p>
+<p> </p>
+<p>```</p>
+<p>err tmm1[24521]: 01010252:3: A Enforced Device DOS attack start was detected for vector TCP ACK (TS), Attack ID 3511900389.</p>
+<p>```</p>
+<p> </p>
+<p> </p>
+<h2>Environment</h2>
+<p>- BIG-IP AFM provisioned, with Device DoS Protection active.</p>
+<p>- The `tcp-ack-ts` DoS vector configured with `default-internal-rate-limit` and `detection-threshold-pps` values lower than the current F5-recommended defaults (300000 / 200000, respectively).</p>
+<p>- Upgrade performed from v17.5.1.6 to v17.5.1.8/9.</p>
+<p> </p>
+<p> </p>
+<h2>Cause</h2>
+<p>Confirmed in one reproduced case: the `tcp-ack-ts` DoS vector&#39;s pre-existing low `detection-threshold-pps` value (10000, unchanged across the pre- and post-upgrade configuration) was crossed by traffic volume after the v17.5.1.9 upgrade, and the vector began dropping legitimate TCP ACK packets that carried the TCP Timestamp option. A lab reproduction using the same device configuration confirmed the vector did not activate on v17.5.1.6 under sustained load, but did activate on v17.5.1.9 under the same load, producing an `attack_detected`/`drops` pattern consistent with the affected system.</p>
+<p> </p>
+<p>Probable in a second, similarly affected case: the same vector and threshold pattern (a customized, below-default `detection-threshold-pps` value together with rising drops after the v17.5.1.6-to-v17.5.1.9 upgrade) was present, and the same remediation was applied. This case&#39;s root cause was assessed by analogy to the first case rather than independently reproduced, so it is reported here as probable rather than confirmed.</p>
+<p> </p>
+<p>**Observed counting difference; cause unconfirmed:** In a separate, still-open case, F5 observed that the `tcp-ack-ts` vector did not increment its packet counters at all on a v17.5.1.6 build under load that would normally trigger it, while the same traffic pattern on a later v17.5.1.x build did increment counters and trigger drops. No Bug ID or engineering root cause is documented for this specific counting-behavior difference in the reviewed case, so it is noted here only as a possible contributing factor to why the low, pre-existing threshold produced no visible impact before the upgrade, not as a confirmed cause.</p>
+<p> </p>
+<p> </p>
+<h2>Answer/Recommended Actions</h2>
+<p>1. Check whether the `TCP ACK (TS)` vector has been triggered and is actively dropping traffic. On the live BIG-IP, run:</p>
+<p> </p>
+<p>  ```</p>
+<p>  tmctl -w 140 dos_stat -s vector_name,attack_detected,attack_count,stats_rate,drops,drops_rate,hw_offload,int_drops,int_drops_rate,int_drops_1m,int_drops_1h,detection,mitigation_low,mitigation_high,mitigation_curr,most_recent_attack_id &#39;vector_name=TCP ACK (TS)&#39;</p>
+<p>  ```</p>
+<p>or from ihealth directory where customer qkviews reside :</p>
+<p> </p>
+<p>&quot;for i in *; do (cd $i; qk ; echo ==; tmctl -w 140 dos_stat &#39;vector_name=TCP ACK (TS)&#39; --select vector_name,attack_detected,attack_count,stats_rate,drops,drops_rate,hw_offload,int_drops,int_drops_rate,int_drops_1m,int_drops_1h,detection,mitigation_low,mitigation_high,mitigation_curr,most_recent_attack_id); echo; echo; done&quot;</p>
+<p> </p>
+<p> </p>
+<p>  `attack_detected: 1` together with a non-zero and increasing `drops` or `int_drops` value confirms the vector is actively dropping legitimate traffic. `most_recent_attack_id` holds the Attack ID of the last (or current) enforcement event.</p>
+<p> </p>
+<p>  When reviewing a qkview instead of a live device, run the same query against the collected `tmctl` snapshot:</p>
+<p> </p>
+<p>  ```</p>
+<p>  tmctl dos_stat &#39;vector_name=TCP ACK (TS)&#39; --select vector_name,attack_detected,attack_count,stats_rate,drops,drops_rate,hw_offload,int_drops,int_drops_rate,int_drops_1m,int_drops_1h,detection,mitigation_low,mitigation_high,mitigation_curr,most_recent_attack_id</p>
+<p>  ```</p>
+<p> </p>
+<p>2. Confirm activation events and correlate them to the software boot/upgrade timeline by searching `/var/log/ltm*` for the vector and the boot marker:</p>
+<p> </p>
+<p>  ```</p>
+<p>  egrep -i &#39;TCP ACK \(TS\)|boot_marker&#39; /var/log/ltm*</p>
+<p>  ```</p>
+<p> </p>
+<p>  Look for a `01010252:3: A Enforced Device DOS attack start was detected for vector TCP ACK (TS), Attack ID` entry with no matching `01010253:5: ... attack has stopped ...` entry for the same Attack ID in the collected log window; this indicates the vector was still actively enforcing at the time of collection. Compare the entry&#39;s timestamp against the nearest preceding `boot_marker` line to confirm it started after the upgrade.</p>
+<p> </p>
+<p>3. Check the current `tcp-ack-ts` threshold configuration:</p>
+<p> </p>
+<p>  ```</p>
+<p>  tmsh list security dos device-config dos-device-config dos-device-vector { tcp-ack-ts }</p>
+<p>  ```</p>
+<p> </p>
+<p>  Compare the returned `default-internal-rate-limit` and `detection-threshold-pps` values against the current F5-recommended defaults of `300000` and `200000`, respectively.</p>
+<p> </p>
+<p>4. If the configured values are lower than the recommended defaults, raise them as per https://my.f5.com/manage/s/article/K41305885</p>
+<p> </p>
+<p>  ```</p>
+<p>  tmsh modify security dos device-config dos-device-config dos-device-vector { tcp-ack-ts {default-internal-rate-limit 300000 detection-threshold-pps 200000}}</p>
+<p>  tmsh save sys config</p>
+<p>  ```</p>
+<p> </p>
+<p>5. After adjusting thresholds, repeat the checks in steps 1 and 2 to confirm attacks are no longer being triggered by normal traffic: `attack_detected` should remain `0` and `drops`/`int_drops` should stop increasing, with no further &quot;Enforced Device DOS attack start&quot; entries for this vector during normal production traffic.</p>
+<p> </p>
+<p>6. If slowness continues after adjusting thresholds, collect a packet capture together with a qkview and AFM DoS statistics during the affected window, and open a support case for further analysis, since other, unrelated causes cannot be ruled out from the general guidance in this article alone.</p>
+<p> </p>
+<p> </p>
+<h2>Additional Information</h2>
+<p>The issue is ACKed as ID2549533</p>
+<p>This condition differs from the classic post-migration scenario in [K000139860: The tcp-ack-ts vector with lower thresholds is triggered after upgrading to v17.1](https://my.f5.com/manage/s/article/K000139860), which addresses systems that inherit low `tcp-ack-ts` thresholds at the moment of a v15.x/v16.x-to-v17.1 upgrade. In the case behind this article&#39;s confirmed finding, the low threshold was already present in the running configuration before the v17.5.1.6-to-v17.5.1.9 upgrade, and was unchanged by that upgrade; the upgrade instead changed whether the pre-existing low threshold was actively enforced. The practical remediation (raising the vector&#39;s thresholds to the current recommended defaults, per [Bug ID 1596409](https://cdn.f5.com/product/bugtracker/ID1596409.html)) is the same in both scenarios.</p>
+</article>
+</body>
+</html>
