@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164084: AFM Default global policy action not enforced after upgrading BIG-IP</title>
+<meta name="description" content="Support Solution: AFM Default global policy action not enforced after upgrading BIG-IP — After upgrading BIG-IP AFM to 17.1.3.6 and later, 17.5.1.10 and later, or 21.1.0.3 and later, the Default Global Policy may allow traffic that should be dropped. The configured default action still…">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164084">
+</head>
+<body>
+<header>
+<h1>K000164084: AFM Default global policy action not enforced after upgrading BIG-IP</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Published</dt><dd>2026-11-03</dd>
+<dt>Updated</dt><dd>2026-12-08</dd>
+<dt>Applies to</dt><dd><ul><li>BIG-IP</li><li>BIG-IP AFM: 17.1.0, 17.1.2, 17.1.1, 17.1.X, 17.5.X, 21.1.X, 21.1.0, 17.5.1, 17.5.0, 17.1.3</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164084">https://my.f5.com/manage/s/article/K000164084</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>After upgrading BIG-IP AFM to 17.1.3.6 and later, 17.5.1.10 and later, or 21.1.0.3 and later, the Default Global Policy may allow traffic that should be dropped. The configured default action still shows <strong>drop</strong>, so virtual servers that rely on the default action can become reachable from sources that should be blocked.</p>
+<h2>Environment</h2>
+<ul><li>Product: BIG-IP AFM</li><li>Affected versions: 17.1.3.6 and later, 17.5.1.10 and later, and 21.1.0.3 and later (reproduced by upgrading from 17.5.1.8 to 17.5.1.11)</li><li>Configuration: BIG-IP in Firewall mode with the global default action set to <strong>drop</strong> (<strong>tm.fw.defaultaction</strong>)</li><li>Virtual servers using network firewall policies with allow entries (for example, an IP allowlist) and no explicit default deny rule as a default action. The issue was observed on virtual servers both with and without iRules.</li><li>Trigger: software upgrade to 17.1.3.6 and later or 17.5.1.10 and later or 21.1.0.3 and later</li></ul>
+<h2>Cause</h2>
+<p>This issue is tracked under bug ID 2735613: AFM does not honor the <strong>sys db tm.fw.defaultaction</strong> value of <strong>drop</strong>. After the upgrade to 17.5.1.10 and later, connections are accepted even though the default action remains <strong>drop</strong>.</p>
+<p><span class="note"><strong>Note</strong>: This issue only affects configurations having <strong>sys db tm.fw.defaultaction</strong> value as <strong>reject</strong> or <strong>drop</strong> and a firewall policy attached to a virtual server. It does not affect configurations that have <strong>sys db tm.fw.defaultaction</strong> set to <strong>accept</strong>. </span></p>
+<h2>Answer/Recommended Actions</h2>
+<p>Use all of the following procedures as a temporary workaround for this issue.</p>
+<ul><li><a href="#proc.1" target="_self">Toggle the <strong>sys db tm.fw.defaultaction</strong> variable</a></li><li><a href="#proc.2" target="_self">Use an explicit default deny rule at the end of the security policy</a></li><li><a href="#proc.3" target="_self">Add a custom script and an alert triggering the script</a></li></ul>
+<h3><a id="proc.1" target="_blank" rel="noreferrer"></a>Toggle the sys db tm.fw.defaultaction variable</h3>
+<p>Toggle the <strong>sys db tm.fw.defaultaction</strong> variable using the TMOS Shell (<strong>tmsh</strong>) or the Configuration utility. This will immediately restore firewall mode</p>
+<ul><li><a href="#proc.1.1" target="_self">Using <strong>tmsh</strong></a></li><li><a href="#proc.1.2" target="_self">Using the Configuration utility</a></li></ul>
+<h4><a id="proc.1.1" target="_blank" rel="noreferrer"></a>Using <strong>tmsh</strong></h4>
+<p><span class="warning"><strong>Important</strong>: This workaround is not persistent and will need reapplied after every TMM restart or Reboot.</span></p>
+<ol><li>Confirm the current value:
+<p><code>tmsh list sys db tm.fw.defaultaction</code></p>
+</li><li>Set the value to <strong>reject</strong>:
+<p><code>tmsh modify sys db tm.fw.defaultaction value reject</code></p>
+</li><li>Save the configuration:
+<p><code>tmsh save sys config</code></p>
+</li><li>Set the value back to <strong>drop</strong>:
+<p><code>tmsh modify sys db tm.fw.defaultaction value drop</code></p>
+</li><li>Save the configuration:
+<p><code>tmsh save sys config</code></p>
+</li><li>Confirm the value again:
+<p><code>tmsh list sys db tm.fw.defaultaction</code></p>
+</li></ol>
+<h4><a id="proc.1.2" target="_blank" rel="noreferrer"></a>Using the Configuration utility</h4>
+<ol><li>Change the Default Global Policy action from <strong>Drop</strong> to <strong>Reject</strong>.</li><li>Change the Default Global Policy action back to <strong>Drop</strong>.</li></ol>
+<h3><a id="proc.2" target="_blank" rel="noreferrer"></a>Use an explicit default deny rule at the end of the security policy</h3>
+<p><span class="warning"><strong>Important</strong>: There is a short time window when traffic that should be blocked by the default firewall action can go through the TMM after TMM or device restart, while the policy is compiled.</span></p>
+<p>Adding an explicit default deny rule inside all security policies will ensure that AFM does not rely on the <strong>sys db tm.fw.defaultaction</strong> variable. It also persists through a tmm restart, reboot, or failover event. This should be performed for each virtual server.</p>
+<ul><li><a href="#proc.2.1" target="_self">Using <strong>tmsh</strong></a></li><li><a href="#proc.2.2" target="_self">Using the Configuration utility</a></li></ul>
+<h4><a id="proc.2.1" target="_blank" rel="noreferrer"></a>Using tmsh</h4>
+<ol><li>Add an explicit deny rule at the end of the security policy:
+<pre>tmsh modify security firewall policy rules add { \
+    catch_all_drop { \
+        action drop \
+      place-after last \
+    } \
+}</pre>
+<p>Optionally, you can enable logging by adding the following version of the explicit deny rule at the end of the security policy:</p>
+<pre>tmsh modify security firewall policy rules add { \
+    catch_all_drop { \
+        action drop \
+      log yes \
+        place-after last \
+    } \
+}</pre>
+</li><li>Save the configuration:
+<p><code>tmsh save sys config</code></p>
+</li></ol>
+<h4><a id="proc.2.2" target="_blank" rel="noreferrer"></a>Using the Configuration utility</h4>
+<ol><li>Navigate to <strong>Security &gt; Network Firewall &gt; Policies</strong> and select your firewall policy.</li><li>Select the <strong>Add Rule</strong> menu and <strong>Add rule at end</strong>.</li><li>Enter a <strong>Name</strong>. For example, <strong>default_deny</strong> or <strong>deny_all</strong>).</li><li>Leave <strong>Source Address/Region</strong>, <strong>Destination Address/Region</strong>, and <strong>Port</strong> set to <strong>Any</strong> (or match all traffic as needed).</li><li>Set <strong>Action</strong> to <strong>Drop</strong> (silently drops packets) or <strong>Reject</strong> (sends a protocol reject/unreachable response).</li><li>Optionally, enable <strong>Logging</strong>.</li><li>Select <strong>Finished</strong>.</li></ol>
+<h3><a id="proc.3" target="_blank" rel="noreferrer"></a>Add a custom script and an alert triggering the script</h3>
+<p><span class="warning"><strong>Important</strong>: There is a short time window when traffic that should be blocked by the default firewall action can go through the TMM after TMM or device restart, while the policy is compiled.</span></p>
+<p><span class="note"><strong>Note</strong>: In a multi-bladed system, these steps must be performed on each blade of each device separately.</span></p>
+<ol><li>Create a script called <strong>/config/tm_fw_toggle.sh</strong>:
+<pre><code>TMSH=/usr/bin/tmsh
+start_log=&quot;/var/log/tmm.start&quot;
+
+# Read the database value.
+if ! db_output=$(&quot;$TMSH&quot; list sys db tm.fw.defaultaction 2&gt;&amp;1); then
+    echo &quot;ERROR: Could not read tm.fw.defaultaction: $db_output&quot;
+    exit 1
+fi
+
+db_value=$(printf &#39;%s\n&#39; &quot;$db_output&quot; |
+    /bin/awk &#39;$1 == &quot;value&quot; {
+        gsub(/&quot;/, &quot;&quot;, $2)
+        print $2
+        exit
+    }&#39;)
+
+echo &quot;tm.fw.defaultaction=${db_value}&quot; &gt;&gt; $start_log
+
+case &quot;$db_value&quot; in
+    drop)
+        echo &quot;Changing tm.fw.defaultaction to reject...&quot;
+
+        if ! &quot;$TMSH&quot; modify sys db tm.fw.defaultaction value reject; then
+            echo &quot;ERROR: Failed to set tm.fw.defaultaction to reject&quot;
+            exit 1
+        fi
+
+        echo &quot;Changing tm.fw.defaultaction back to drop...&quot;
+
+        if ! &quot;$TMSH&quot; modify sys db tm.fw.defaultaction value drop; then
+            echo &quot;ERROR: Failed to restore drop; the value may still be reject&quot;
+            exit 1
+        fi
+
+        echo &quot;tm.fw.defaultaction toggle completed.&quot;
+        ;;
+    reject)
+        echo &quot;Changing tm.fw.defaultaction to drop...&quot;
+
+        if ! &quot;$TMSH&quot; modify sys db tm.fw.defaultaction value drop; then
+            echo &quot;ERROR: Failed to set tm.fw.defaultaction to drop&quot;
+            exit 1
+        fi
+
+        echo &quot;Changing tm.fw.defaultaction back to reject...&quot;
+
+        if ! &quot;$TMSH&quot; modify sys db tm.fw.defaultaction value reject; then
+            echo &quot;ERROR: Failed to restore reject; the value may still be drop&quot;
+            exit 1
+        fi
+
+        echo &quot;tm.fw.defaultaction toggle completed.&quot;
+        ;;
+    accept)
+        echo &quot;Value is accept; no change needed.&quot;
+        ;;
+    *)
+        echo &quot;ERROR: Unexpected or empty database value: ${db_value}&quot;
+        exit 1
+        ;;
+esac
+exit 0</code></pre>
+</li><li>Make the script executable:
+<p><code>chmod +x tm_fw_toggle.sh</code></p>
+</li><li>Add the following lines into the <strong>/config/user_alert.conf</strong> file:
+<pre><code>alert CUSTOM_AFM_STATE &quot;01010044:5:.*AFM&quot; {
+    exec command=&quot;/config/tm_fw_toggle.sh&quot;
+}
+alert CUSTOM_TMM_START_FWDEFAULT &quot;01010001:5:&quot; {
+    exec command=&quot;/config/tm_fw_toggle.sh&quot;
+}</code></pre>
+</li><li>Restart the <strong>alertd</strong> process:
+<p><code>bigstart restart alertd</code></p>
+</li></ol>
+<h3>Validation of all workarounds</h3>
+<p>Test from a client source that is not on the allowlist, using the same traffic that was previously accepted. Confirm that the connection is blocked.</p>
+<h3>Permanent fix</h3>
+<p>A permanent software fix is not yet generally available. Monitor ID 2735613 and any future release notes for a fixed version. If needed, contact F5 Support to request an EHF. The issue can be temporarily mitigated with one of the workarounds.</p>
+<h2>Additional Information</h2>
+<ul><li><strong>Expected behavior</strong>: With <strong>tm.fw.defaultaction</strong> set to <strong>drop</strong>, traffic that is not matched by an allow entry is dropped.</li><li><strong>Unexpected behavior (this issue)</strong>: Traffic is accepted while <strong>tm.fw.defaultaction</strong> still shows <strong>drop</strong>.</li></ul>
+</article>
+</body>
+</html>
