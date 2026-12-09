@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164524: Unable to access Primary HA interface on Hyper-V VE</title>
+<meta name="description" content="Support Solution: Unable to access Primary HA interface on Hyper-V VE — A BIG-IP AWAF Virtual Edition (VE) in an HA pair cannot be managed. SSH and GUI logins reject all credentials. The device stays offline with botd down and MySQL in a continuous restart loop.">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164524">
+</head>
+<body>
+<header>
+<h1>K000164524: Unable to access Primary HA interface on Hyper-V VE</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Published</dt><dd>2026-12-08</dd>
+<dt>Updated</dt><dd>2026-12-08</dd>
+<dt>Applies to</dt><dd><ul><li>BIG-IP</li><li>BIG-IP LTM</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164524">https://my.f5.com/manage/s/article/K000164524</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>A BIG-IP AWAF Virtual Edition (VE) in an HA pair cannot be managed. SSH and GUI logins reject all credentials. The device stays offline with botd down and MySQL in a continuous restart loop.</p>
+<p>Observed symptoms and messages:</p>
+<ul><li>Config sync from the peer fails with:
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">chmod failed for key file ... (Read-only file system)</span></p>
+</li><li>Console and kernel logs show I/O errors and filesystem errors, for example:
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">EXT3-fs error (device dm-1): ext3_lookup: deleted inode referenced</span></p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">Filesystem error recorded from previous mount: IO failure</span></p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">EXT4-fs errors on multiple devices</span></p>
+</li><li>mysqld.err shows a startup failure:
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">InnoDB: Assertion failure ... in file dict0load.c line 1058</span></p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">InnoDB: Failing assertion: btr_pcur_is_on_user_rec(&amp;pcur)</span></p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">[ERROR] mysqld got signal 6</span></p>
+</li><li>/var/log/mysql.out:
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">Could not launch mysql</span></p>
+</li></ul>
+<p>ASM depends on MySQL, and botd depends on ASM. Both remain down while MySQL fails.</p>
+<h2>Environment</h2>
+<ul><li>Product: BIG-IP AWAF, Virtual Edition</li><li>Version: 17.5.1.9 (console reports 17.5.1.10 Build 0.0.35)</li><li>Platform: Microsoft Hyper-V</li><li>Topology: two-unit HA pair (Active/Standby) with config sync and a device group</li><li>HA traffic on interface 1.2, untagged on HA VLAN (tag 4094)</li><li>Trigger: a downstream core switch upgrade, after which the device stopped accepting credentials</li></ul>
+<h2>Cause</h2>
+<ul><li><strong>Original Primary VE (likely, not fully confirmed):</strong> Filesystem corruption on the original VE&#39;s volumes caused the MySQL/InnoDB startup crash loop. A maintenance-mode filesystem check found errors on four volumes. Forced filesystem checks and e2fsck repairs did not stop the crash loop.</li><li><strong>Replacement VE HA failure (confirmed):</strong> The Hyper-V virtual switch or vNIC for interface 1.2 on the replacement VE did not pass HA VLAN 4094 traffic from the peer. The replacement VE transmitted but received no HA frames, and the ARP entry for the peer&#39;s HA self-IP stayed incomplete.</li></ul>
+<h2>Answer/Recommended Actions</h2>
+<ol><li>On the working Active unit, take a UCS backup and save the master key with <span style="background-color: #f1f1f1;">f5mku -K</span>.</li><li>Do not restore a UCS or VM snapshot taken from the failed Primary. Do not clone or attach old VHDX disks, or revert checkpoints from the failed Primary.</li><li>Release the license from the failed VE and power it off, following <a href="https://my.f5.com/manage/s/article/K41458656" target="_blank">K41458656: Reusing a BIG-IP VE license on a different BIG-IP VE system</a>.</li><li>Deploy a fresh VE with the same BIG-IP version and specification, then activate the license.</li><li>Provision the same modules. Configure VLANs, self IPs, routes, and ConfigSync/failover/mirroring addresses.</li><li>Set the new VE to Forced Offline before it joins the HA pair.</li><li>In Hyper-V, connect the new VE&#39;s interface 1.2 vNIC to the same virtual switch and VLAN as the peer&#39;s HA adapter. Allow HA VLAN traffic (tag 4094). Enable MAC address spoofing on the vNIC if your virtual switch configuration requires it.</li><li>Confirm that both units can ping each other&#39;s HA self-IPs and that ARP resolves.</li><li>During a maintenance window, on the Active unit, remove the failed VE from the device group and device trust.</li><li>Add the new VE to device trust and the device group.</li><li>Run ConfigSync from the Active unit to the new VE (Overwrite Configuration).</li><li>Confirm the configuration is fully synced, then release Forced Offline.</li></ol>
+<h2>Additional Information</h2>
+<ul><li>Allowing the HA VLANs on the Hyper-V side restored HA connectivity between the units.</li><li>Confirm that the replacement VE is a fresh deployment, with its own system UUID and a clean disk, before troubleshooting it. A qkview taken from a restored copy of the failed VE shows the same system UUID and crash history.</li><li>The e2fsck and forced-fsck steps in <a href="https://support.f5.com/csp/article/K05646160" target="_blank">K05646160</a> and <a href="https://support.f5.com/csp/article/K73827442" target="_blank">K73827442</a> did not restore MySQL in this scenario. Use them only if the filesystem error signature matches your environment.</li><li>No bug ID was identified as the root cause.</li></ul>
+</article>
+</body>
+</html>

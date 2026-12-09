@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164539: How BIG-IP iRules b64decode handles UTF-8 JWT payloads</title>
+<meta name="description" content="Article: How BIG-IP iRules b64decode handles UTF-8 JWT payloads — The reference does not specify a character encoding for the returned string. A successful b64decode call does not guarantee that the result has been interpreted or validated as UTF-8. For example, a…">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164539">
+</head>
+<body>
+<header>
+<h1>K000164539: How BIG-IP iRules b64decode handles UTF-8 JWT payloads</h1>
+<dl>
+<dt>Type</dt><dd>Article</dd>
+<dt>Published</dt><dd>2026-12-09</dd>
+<dt>Updated</dt><dd>2026-12-09</dd>
+<dt>Applies to</dt><dd><ul><li>BIG-IP</li><li>BIG-IP APM: 21.X.X, 17.X.X, 21.1.X, 21.1.0, 21.0.X, 21.0.0, 17.5.X, 17.5.1, 17.5.0, 17.1.X, 17.1.3, 17.1.2, 17.1.1, 17.1.0, 17.0.X, 17.0.0</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164539">https://my.f5.com/manage/s/article/K000164539</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>The BIG-IP iRules <code>b64decode</code> command decodes Base64 input. The <a href="https://clouddocs.f5.com/api/irules/b64decode.html" target="_blank" rel="noopener noreferrer">iRules command reference</a> describes the return value as follows:</p>
+<p><em>Returns a string that is base-64 decoded.</em></p>
+<p>The reference does not specify a character encoding for the returned string. A successful <code>b64decode</code> call does not guarantee that the result has been interpreted or validated as UTF-8. For example, a JWT claim value of <code>demo-é</code> can appear as <code>demo-Ã&copy;</code> after decoding.</p>
+<h2>Environment</h2>
+<ul style="list-style-type: disc;"><li>BIG-IP iRules using the <code>b64decode</code> command</li><li>JWT payloads containing non-ASCII claim values</li><li>BIG-IP APM policies that consume JWT claims</li></ul>
+<h2>Cause</h2>
+<p>Base64 decoding and character interpretation are separate operations. A JWT claims set is UTF-8 JSON. If the UTF-8 bytes <code>C3 A9</code>, which represent <code>é</code>, are interpreted as ISO-8859-1 (Latin-1), they appear as <code>Ã&copy;</code>. This explains the garbled text but does not establish that <code>b64decode</code> itself converts the result to Latin-1.</p>
+<p>A Tcl <code>conversion error</code> is a separate issue. Compact signed JWT segments use unpadded Base64url, which uses <code>-</code> and <code>_</code> in place of <code>+</code> and <code>/</code>. Passing a Base64url segment directly to <code>b64decode</code>, which expects standard Base64, can cause a Tcl <code>conversion error</code>. The error alone does not indicate a UTF-8 problem.</p>
+<h2>Answer/Recommended Actions</h2>
+<ul style="list-style-type: disc;"><li><strong>For BIG-IP APM policies:</strong> Use native APM token validation and claim extraction where available. Use the claim values that APM exposes as session variables after successful validation. The available variables depend on the token and the configured policy agent.</li><li><strong>For manual decoding in an iRule:</strong> Before passing a compact signed JWT segment to <code>b64decode</code>, map <code>-</code> to <code>+</code> and <code>_</code> to <code>/</code>, and restore <code>=</code> padding as needed. Use <code>catch</code> to handle decode errors. This addresses the Base64 format, not character encoding.</li><li><strong>For non-ASCII claim values:</strong> Use a processing path verified to preserve the original UTF-8 payload bytes through JSON parsing before comparing claim values or storing them as text. Do not rely on log display alone to determine the encoding.</li></ul>
+<p>Decoding and parsing do not validate a JWT. Do not use unvalidated claims for authentication or authorization decisions.</p>
+<h2>Additional Information</h2>
+<ul style="list-style-type: disc;"><li><a href="https://clouddocs.f5.com/cli/tmsh-reference/latest/modules/ltm/ltm_rule_command_b64decode.html" target="_blank" rel="noopener noreferrer">BIG-IP TMSH reference: <code>b64decode</code></a></li><li>RFC 7519: JSON Web Token (JWT)</li></ul>
+</article>
+</body>
+</html>

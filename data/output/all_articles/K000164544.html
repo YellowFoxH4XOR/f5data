@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164544: On an F5OS v2.0.0 rSeries host, LDAP remote authentication for F5OS admin access intermittently fails</title>
+<meta name="description" content="Support Solution: On an F5OS v2.0.0 rSeries host, LDAP remote authentication for F5OS admin access intermittently fails — On F5OS-A v2.0.0 rSeries systems, LDAP remote authentication for F5OS administrative access can stop working intermittently, even though the LDAP configuration has not changed. Users in the mapped…">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164544">
+</head>
+<body>
+<header>
+<h1>K000164544: On an F5OS v2.0.0 rSeries host, LDAP remote authentication for F5OS admin access intermittently fails</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Published</dt><dd>2026-12-09</dd>
+<dt>Updated</dt><dd>2026-12-09</dd>
+<dt>Applies to</dt><dd><ul><li>F5OS Products</li><li>F5OS: 2.0.0</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164544">https://my.f5.com/manage/s/article/K000164544</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>On F5OS-A v2.0.0 rSeries systems, LDAP remote authentication for F5OS administrative access can stop working intermittently, even though the LDAP configuration has not changed. Users in the mapped Active Directory groups are denied login.</p>
+<p>Symptoms:<br><br></p>
+<ul><li><strong>/etc/ldap-gid-map.txt</strong> contains <span style="font-family: &#39;courier new&#39;, courier, monospace;">no_result:=&lt;GID&gt;</span> entries instead of numeric mappings, for example:<br><br><span style="font-family: &#39;courier new&#39;, courier, monospace;">no_result:=9000<br></span><span style="font-family: &#39;courier new&#39;, courier, monospace;">no_result:=9001<br></span><span style="font-family: &#39;courier new&#39;, courier, monospace;">no_result:=9004</span></li></ul>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;"> </span></p>
+<ul><li>When healthy, the file contains numeric mappings, for example <span style="font-family: &#39;courier new&#39;, courier, monospace;">87804:=9000</span>.</li><li><strong>platform.log</strong> contains repeated nslcd errors:<br><br><span style="font-family: &#39;courier new&#39;, courier, monospace;">nslcd[0]: priority=&quot;Err&quot; ... msg=&quot;GID in GID map file is invalid or exceeds UINT32_MAX. Aborting load.&quot; MAP_FILE=&quot;/etc/ldap-gid-map.txt&quot; LINE_NO=0</span></li></ul>
+<ul><li>Failed logins generate <strong>login-failed</strong> events in <strong>alert-service</strong> logs.</li><li>During a failure window, <strong>user-manager</strong> may log <span style="font-family: &#39;courier new&#39;, courier, monospace;">LDAP API error during operation ... Can&#39;t contact LDAP server</span> and <span style="font-family: &#39;courier new&#39;, courier, monospace;">Error while querying LDAP group information for remote-gid mapping</span>. <strong>authd</strong> may log <span style="font-family: &#39;courier new&#39;, courier, monospace;">In order to perform this operation a successful bind must be completed on the connection.</span></li></ul>
+<h2>Environment</h2>
+<ul><li>Product: F5OS-A (rSeries)</li><li>Version: F5OS 2.0.0</li><li>Authentication method: <span style="font-family: &#39;courier new&#39;, courier, monospace;">LOCAL LDAP_ALL</span></li><li>LDAP configuration:
+<ul><li><span style="background-color: #f1f1f1;">system aaa authentication ldap active_directory true</span></li><li><span style="background-color: #f1f1f1;">system aaa authentication ldap login-attribute sAMAccountName</span></li><li><span style="background-color: #f1f1f1;">system aaa authentication ldap ssl on</span>, with the server on port 636 (LDAPS)</li><li><span style="background-color: #f1f1f1;">system aaa authentication ldap chase-referrals false</span></li><li><span style="background-color: #f1f1f1;">system aaa authentication ldap ignore-case true</span></li></ul>
+</li><li>Remote role mappings configured with <strong>ldap-group</strong>:
+<ul><li><strong>admin</strong> (GID 9000) mapped to an AD group</li><li><strong>superuser</strong> (GID 9004) mapped to an AD group</li></ul>
+</li><li>Trigger context: The issue appeared without any LDAP configuration change by the administrator.</li></ul>
+<h2>Cause</h2>
+<p>Bug ID 2589129: LDAP remote-group GID mappings in <strong>/etc/ldap-gid-map.txt</strong> were intermittently lost on F5OS 2.0.0. The affected entries were written as <span style="font-family: &#39;courier new&#39;, courier, monospace;">no_result:=&lt;GID&gt;</span>, so LDAP group members could not be assigned roles and logins failed.</p>
+<h2>Answer/Recommended Actions</h2>
+<ol><li>Upgrade to the F5OS 2.0.0 EHF that contains the fix for Bug ID 2589129. </li><li>After the upgrade, verify the mapping file with the following command: <span style="background-color: #f1f1f1;">cat /etc/ldap-gid-map.txt</span><br>Entries should be numeric (for example, <span style="font-family: &#39;courier new&#39;, courier, monospace;">87804:=9000</span>), not <span style="font-family: &#39;courier new&#39;, courier, monospace;">no_result:=&lt;GID&gt;</span>.</li><li>Test an LDAP login with a user from each mapped group.</li></ol>
+<p><em><strong>Temporary workaround (not a fix)</strong>: Toggle the LDAP group configuration for the affected role (remove or change the <strong>ldap-group</strong> value, commit, restore the original value, and commit), then restart the user-manager and auth-manager services. This can restore the mapping temporarily, but it does not prevent recurrence. Restarting user-manager alone does not prevent recurrence either.</em></p>
+<h2>Additional Information</h2>
+<ul><li>Expected behavior: A healthy <strong>/etc/ldap-gid-map.txt</strong> contains numeric GID mappings for each configured LDAP group.</li><li>Unexpected behavior: <span style="font-family: &#39;courier new&#39;, courier, monospace;">no_result:=&lt;GID&gt;</span> entries in <strong>/etc/ldap-gid-map.txt</strong> while LDAP authentication fails.</li></ul>
+</article>
+</body>
+</html>
