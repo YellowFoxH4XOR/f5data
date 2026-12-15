@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164601: Auditing CLI and Local Web UI Login Attempts on a Customer Edge (CE) Site</title>
+<meta name="description" content="Support Solution: Auditing CLI and Local Web UI Login Attempts on a Customer Edge (CE) Site — Customers may need to review login activity on a Customer Edge (CE) site, including SSH logins, local console logins, and logins to the CE local web UI. This article explains where each login type is…">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164601">
+</head>
+<body>
+<header>
+<h1>K000164601: Auditing CLI and Local Web UI Login Attempts on a Customer Edge (CE) Site</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Published</dt><dd>2026-12-14</dd>
+<dt>Updated</dt><dd>2026-12-14</dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164601">https://my.f5.com/manage/s/article/K000164601</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>Customers may need to review login activity on a Customer Edge (CE) site, including SSH logins, local console logins, and logins to the CE local web UI. This article explains where each login type is logged, how to read the entries, and what the logs do not include.</p>
+<h2>Environment</h2>
+<ul><li>F5 Distributed Cloud Services</li><li>Customer Edge (CE) Sites</li></ul>
+<h2>Cause</h2>
+<p>Customers want to check CLI and local web UI login attempts on a CE node using the logs on the CE.</p>
+<h2>Answer/Recommended Actions</h2>
+<p>The CE uses the systemd journal for logging. Files such as /var/log/auth.log or /var/log/secure are not used, and they cannot be browsed from SiteCLI. Use the journalctl commands below instead.</p>
+<p>Useful journalctl options (add them to any command):</p>
+<ul><li><code>-n &lt;N&gt;</code>: show the last N lines</li><li><code>--since &quot;YYYY-MM-DD HH:MM&quot;</code>: show entries after this time</li><li><code>--until &quot;YYYY-MM-DD HH:MM&quot;</code>: show entries before this time</li><li><code>--no-pager</code>: print everything without paging</li><li><code>-g &lt;text&gt;</code>: show only lines that contain &lt;text&gt;. If -g is not supported on your version, use --no-pager and search the output.</li></ul>
+<h3>1. SSH and console (CLI) logins</h3>
+<p>Log source: the systemd journal, unit &quot;sshd&quot; (SSH logins) and the &quot;login&quot; program (local console or TTY logins).</p>
+<p>Run from SiteCLI:</p>
+<ul><li>SSH logins: <code>journalctl -u sshd -n 500 --no-pager</code></li><li>SSH logins by date: <code>journalctl -u sshd --since &quot;2025-06-01 00:00&quot; --no-pager</code></li><li>Local console logins: <code>journalctl _COMM=login -n 200 --no-pager</code></li></ul>
+<p>Example lines (standard OpenSSH and PAM format):</p>
+<pre><code>Jun 02 10:20:11 ce-node-1 sshd[4121]: Accepted password for admin from &lt;client-IP&gt; port 52344 ssh2
+Jun 02 10:20:11 ce-node-1 sshd[4121]: pam_unix(sshd:session): session opened for user admin(uid=1000) by (uid=0)
+Jun 02 10:22:47 ce-node-1 sshd[4188]: Failed password for admin from &lt;client-IP&gt; port 40112 ssh2
+Jun 02 10:22:52 ce-node-1 sshd[4190]: Invalid user test from &lt;client-IP&gt; port 40118
+Jun 02 10:25:03 ce-node-1 sshd[4121]: pam_unix(sshd:session): session closed for user admin
+Jun 02 10:30:15 ce-node-1 login[880]: pam_unix(login:session): session opened for user admin by LOGIN(uid=0)</code></pre>
+<p>How to read these lines:</p>
+<ul><li>&quot;Accepted ...&quot;: successful login (user, source IP, method)</li><li>&quot;Failed password ...&quot;: wrong password for a valid user</li><li>&quot;Invalid user ...&quot;: login attempt with a user name that does not exist</li><li>&quot;session opened&quot; / &quot;session closed&quot;: start and end of a login session</li></ul>
+<p>Expected user names:</p>
+<ul><li>admin: on-prem and ISO-based sites</li><li>cloud-user: cloud sites (SSH key login)</li><li>vesop or vesopcon: F5 support access, if it was granted</li></ul>
+<h3>2. Local web UI logins (https://&lt;node-IP&gt;:65500)</h3>
+<p>The local UI is served by the &quot;site-console&quot; service. It uses the same admin account and password as SiteCLI.</p>
+<p>Log source: the systemd journal, unit &quot;site-console&quot;.</p>
+<p>Run from SiteCLI:</p>
+<ul><li>All site-console entries: <code>journalctl -u site-console -n 500 --no-pager</code></li><li>Password check entries: <code>journalctl -u site-console -g password-verify --no-pager</code></li></ul>
+<p>Example lines:</p>
+<pre><code>6/2/2025, 10:40:02 AM || info: &quot;password-verify exited with code: 200 / {...}&quot;
+6/2/2025, 10:41:15 AM || info: &quot;password-verify exited with code: 500 / {\&quot;message\&quot;:\&quot;Unable to validate current password for this user: admin\&quot;}&quot;</code></pre>
+<p>How to read these lines:</p>
+<ul><li><code>code: 200</code>: password accepted (successful login)</li><li>Any other code: password rejected or check failed (failed login)</li><li>&quot;Request time out&quot; (code 403): the password check timed out</li></ul>
+<h3>3. Limitations of the local web UI logs</h3>
+<ul><li>The entries do not include the user name or the client IP address.</li><li>The browser re-sends credentials on every request, so one UI session produces many &quot;code: 200&quot; lines. To find failed attempts, look for lines whose code is not 200.</li><li>To get the source IP of UI logins, capture traffic at the network level, such as firewall or flow logs for TCP port 65500 to the node.</li></ul>
+<h2>Additional Information</h2>
+<p>For the full list of SiteCLI commands, including journalctl, see KB K000163033: <a href="https://my.f5.com/manage/s/article/K000163033" target="_blank" rel="noopener noreferrer">Customer Edge Site Tools and Site CLI Command Reference</a>.</p>
+</article>
+</body>
+</html>

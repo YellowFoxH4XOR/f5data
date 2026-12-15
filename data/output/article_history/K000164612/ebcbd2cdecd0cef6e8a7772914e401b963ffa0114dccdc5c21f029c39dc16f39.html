@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164612: ASM&#x27;s asm_config_server crash on secondary blade caused by /var disk exhaustion results in orphaned temporary sync directories</title>
+<meta name="description" content="Support Solution: ASM&#x27;s asm_config_server crash on secondary blade caused by /var disk exhaustion results in orphaned temporary sync directories — On BIG-IP Advanced WAF in a high-availability chassis deployment, the asm_config_server process on the secondary blade can generate a core file and the subsequent crash can occur while the process…">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164612">
+</head>
+<body>
+<header>
+<h1>K000164612: ASM&#x27;s asm_config_server crash on secondary blade caused by /var disk exhaustion results in orphaned temporary sync directories</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Published</dt><dd>2026-12-15</dd>
+<dt>Updated</dt><dd>2026-12-15</dd>
+<dt>Applies to</dt><dd><ul><li>BIG-IP</li><li>BIG-IP ASM: 17.0.0, 17.1.0, 17.0.X, 17.X.X, 21.X.X, 21.1.X, 21.1.0, 21.0.X, 21.0.0, 17.5.X, 17.5.1, 17.5.0, 17.1.X, 17.1.3, 17.1.2, 17.1.1</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164612">https://my.f5.com/manage/s/article/K000164612</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p><span style="font-size: 13px;">On BIG-IP Advanced WAF in a high-availability chassis deployment, the asm_config_server process on the secondary blade can generate a core file and the subsequent crash can occur while the process was unpacking an ASM policy file during a configuration sync to the secondary blade.</span></p>
+<p>Symptoms and log messages:</p>
+<ul><li style="font-style: italic;"><em><span style="font-size: 0.9em;">notice logger ... Started writing core file: /var/core/asm_config_serv.bld0.0.14.core.gz</span></em></li><li style="font-style: italic;"><em><span style="font-size: 0.9em;">err diskmonitor ... 011d0004:3: Disk partition /var (slot N) has only 0% free</span></em></li><li style="font-style: italic;"><em><span style="font-size: 0.9em;">crit g_server_rpc_handler.pl ... 01310027:2: ASM subsystem error (asm_config_server.pl, Cluster::Sync::apply_sync): mkdir /var/ts/var/tmp/account.backup.&lt;PID&gt;//ts: No space left on device</span></em></li><li>Temporary directories <em><span style="font-size: 0.9em;">/var/ts/var/tmp/account.backup.&lt;PID&gt;/</span></em> accumulate and are not removed, filling <span style="font-size: 0.9em;">/var</span>.</li></ul>
+<h2>Environment</h2>
+<ul><li>BIG-IP Advanced WAF provisioned <span style="font-size: 13px;">in a high-availability configuration with a primary blade and a secondary blade</span></li><li><span style="font-size: 13px;">High ASM security policy count</span></li><li><span style="font-size: 13px;">Heavy automation generates frequent configuration changes and full UCS cluster syncs</span></li></ul>
+<h2>Cause</h2>
+<ul><li><strong>Primary cause:</strong> <span style="font-size: 0.9em;font-family: &#39;JetBrains Mono&#39;, monospace;">/var</span> disk exhaustion on the secondary blade. Insufficient free space interrupted a configuration file write, leaving a truncated or corrupted policy file. Loading that file triggers a segmentation fault in <span style="font-size: 0.9em;font-family: &#39;JetBrains Mono&#39;, monospace;">asm_config_server</span> and subsequently results in the crash.</li><li><strong>Secondary cause:</strong> An <span style="font-size: 0.9em;font-family: &#39;JetBrains Mono&#39;, monospace;">asm_config_server</span> crash interrupts the sync routine in <span style="font-size: 0.9em;font-family: &#39;JetBrains Mono&#39;, monospace;">/usr/local/share/perl5/F5/ConfigSync.pm</span> before its cleanup or rollback logic completes. This leaves orphaned <span style="font-size: 0.9em;font-family: &#39;JetBrains Mono&#39;, monospace;">/var/ts/var/tmp/account.backup.&lt;PID&gt;/</span> directories that consume space.</li><li><strong>Contributing factor:</strong> Configuration growth and frequent sync operations increase storage use under the configuration directories (<span style="font-size: 0.9em;font-family: &#39;JetBrains Mono&#39;, monospace;">/ts/files/site_1/config/*/full/*</span>).</li></ul>
+<h2>Answer/Recommended Actions</h2>
+<ol><li>Check free space in the volume group using <strong><span style="font-size: 0.9em;font-family: &#39;JetBrains Mono&#39;, monospace;">vgs</span></strong> or <strong><span style="font-size: 0.9em;font-family: &#39;JetBrains Mono&#39;, monospace;">vgdisplay -vA</span></strong>. If free space is available, <span style="font-size: 0.9em;font-family: &#39;JetBrains Mono&#39;, monospace;">/var</span> can be extended. For steps, see <a href="https://my.f5.com/manage/s/article/K34126971" target="_blank" rel="noopener noreferrer">K34126971: Extending /var disk space on appliances</a>.</li><li>Extend<strong> </strong>the<strong> </strong><strong style="font-size: 0.9em;font-family: &#39;JetBrains Mono&#39;, monospace;">/var</strong><strong> </strong>partition on each blade as needed, following K34126971. Extending <span style="font-size: 0.9em;font-family: &#39;JetBrains Mono&#39;, monospace;">/var</span> adds headroom but does not by itself remove orphaned files.</li><li>Remove orphaned temporary directories on the secondary blade:</li></ol>
+<ul><ul><li>Fail over so the affected blade is in Standby.</li><li>Confirm no process holds the files open (<span style="font-size: 0.9em;font-family: &#39;JetBrains Mono&#39;, monospace;">lsof +D /var/ts/var/tmp/account.backup.&lt;PID&gt;</span>).</li><li>Remove or move the <span style="font-size: 0.9em;font-family: &#39;JetBrains Mono&#39;, monospace;">/var/ts/var/tmp/account.backup.&lt;PID&gt;/</span> directories that are no longer in use. Moving them off the file system also frees space.</li></ul></ul>
+<p>Monitor <span style="font-size: 0.9em;font-family: &#39;JetBrains Mono&#39;, monospace;">/var</span> utilization and growth under the configuration directories. Review configuration retention and automation frequency so storage is used efficiently.</p>
+<h2>Additional Information</h2>
+<ul><li>Orphaned <span style="font-size: 0.9em;font-family: &#39;JetBrains Mono&#39;, monospace;">account.backup.&lt;PID&gt;</span> directories are tracked by Product Engineering as <strong>ID2736845</strong>. The sync routine does not clean up temporary backup directories after an <span style="font-size: 0.9em;font-family: &#39;JetBrains Mono&#39;, monospace;">asm_config_server</span> crash interrupts it. A fix is planned but not yet released.</li><li>The crash is a symptom of the disk-full condition, not an independent ASM fault.</li></ul>
+</article>
+</body>
+</html>
