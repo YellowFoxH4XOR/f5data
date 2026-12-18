@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164646: SSLO loading error after reboot</title>
+<meta name="description" content="Support Solution: SSLO loading error after reboot — After a restnoded restart on a BIG-IP system running SSL Orchestrator (SSLO), the GUI may display the banner &quot;Loading SSL Orchestrator Configuration. Any configuration changes are not allowed till…">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164646">
+</head>
+<body>
+<header>
+<h1>K000164646: SSLO loading error after reboot</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Published</dt><dd>2026-12-18</dd>
+<dt>Updated</dt><dd>2026-12-18</dd>
+<dt>Applies to</dt><dd><ul><li>BIG-IP</li><li>BIG-IP SSL Orchestrator: 21.0.0</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164646">https://my.f5.com/manage/s/article/K000164646</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>After a restnoded restart on a BIG-IP system running SSL Orchestrator (SSLO), the GUI may display the banner <strong>&quot;Loading SSL Orchestrator Configuration. Any configuration changes are not allowed till configuration is fully loaded.&quot;</strong> Configuration changes are blocked while the banner is displayed.</p>
+<p>Symptoms:</p>
+<ul><li>The &quot;Loading SSL Orchestrator Configuration&quot; banner remains after restnoded has restarted.</li><li>restnoded log entries in <span style="font-family: &#39;courier new&#39;, courier, monospace;">/var/log/restnoded/restnoded.log</span> show the SSLO restore failing with connection errors on port 8100:</li></ul>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">DeviceAuthTokenManager.retrieveSecurityToken connect ECONNREFUSED &lt;ip&gt;:8100</span></p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">[SsloRestoreWorker] Failed to fetch the iapp block data: Error: socket hang up</span></p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">[SsloRestoreWorker] iFile is not present. No restore operation</span></p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">RestOperation failed: &quot;/shared/iapp/f5-iappslx-ssl-orchestrator/mcpBlockIO&quot;. {&quot;code&quot;:500,...}</span></p>
+<ul><li>The restore does not retry after these failures.</li><li>restjavad startup messages (<span style="font-family: &#39;courier new&#39;, courier, monospace;">Heap size is default: starting 96 MB and maximum 384 MB</span>) appear in <span style="font-family: &#39;courier new&#39;, courier, monospace;">/var/log/ltm</span> a few seconds to tens of seconds after the restnoded restart, and restjavad&#39;s REST loader continues for several more seconds after that.</li></ul>
+<h2>Environment</h2>
+<ul><li>F5 SSL Orchestrator on BIG-IP 21.0.x</li><li>High availability (HA) pair. The banner may appear on one unit only.</li><li>The issue followed a platform resource change and redeployment.</li></ul>
+<h2>Cause</h2>
+<p>restnoded starts and listens on port 8105 within about a second of a restart. SSLO&#39;s configuration restore can begin before restjavad is listening on port 8100. The restore calls are refused or reset, the restore fails, and it does not retry. The configuration then does not load, and the banner remains.</p>
+<p>The reason restjavad was not listening at that time was not determined in the case.</p>
+<h2>Answer/Recommended Actions</h2>
+<p><em><strong>Workaround</strong></em>: Restart restjavad first, wait for it to finish starting, then restart restnoded. Confirm the SSLO configuration page loads before making changes.</p>
+<p><span style="background-color: #f1f1f1;">bigstart restart restjavad</span></p>
+<p><span style="background-color: #f1f1f1;">bigstart status restnoded restjavad</span></p>
+<p>Wait until restjavad has finished starting (the REST loader has completed and endpoints respond), then run:</p>
+<p><span style="background-color: #f1f1f1;">bigstart restart restnoded</span></p>
+<p>After the restart, confirm the banner is gone and check <span style="font-family: &#39;courier new&#39;, courier, monospace;">/var/log/restnoded/restnoded.log</span> for <span style="font-family: &#39;courier new&#39;, courier, monospace;">SsloRestoreWorker</span> errors. If the restore shows <span style="font-family: &#39;courier new&#39;, courier, monospace;">ECONNREFUSED</span> on port 8100, restjavad was not ready. Repeat the steps.</p>
+<p><span style="color: #15891f;"><em><strong>Note</strong>: This sequence has been used to clear the banner in one case. It has not been validated as a standard procedure. Confirm it with engineering before publishing.</em></span></p>
+<h2>Additional Information</h2>
+<p>Status: Draft. Pending validation by SSL Orchestrator engineering.</p>
+<ul><li>Restarting restnoded alone was observed in a lab to leave restjavad running (its process ID did not change). This does not rule out restjavad restarts from other triggers.</li><li>If restjavad restarts without an administrator command, collect the <span style="font-family: &#39;courier new&#39;, courier, monospace;">/var/log/ltm</span> and <span style="font-family: &#39;courier new&#39;, courier, monospace;">/var/log/restjavad.0.log</span> entries from the window, along with the restnoded log, and report them to F5 support.</li><li>If the banner returns after a restnoded restart, collect restnoded and restjavad logs from the active unit before restarting again, so the failure can be analyzed.</li></ul>
+</article>
+</body>
+</html>
