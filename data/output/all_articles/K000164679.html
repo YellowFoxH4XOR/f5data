@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164679: NGINX Plus CPU Saturation Serving Static SPA Assets Due to On-the-Fly Compression; Resolved with gzip_static and brotli_static</title>
+<meta name="description" content="Support Solution: NGINX Plus CPU Saturation Serving Static SPA Assets Due to On-the-Fly Compression; Resolved with gzip_static and brotli_static — NGINX Plus serving static single-page application (SPA) assets (JavaScript, CSS, JSON, SVG) from the local filesystem reaches CPU saturation at a few thousand requests per second. Gzip and Brotli…">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164679">
+</head>
+<body>
+<header>
+<h1>K000164679: NGINX Plus CPU Saturation Serving Static SPA Assets Due to On-the-Fly Compression; Resolved with gzip_static and brotli_static</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Published</dt><dd>2026-12-21</dd>
+<dt>Updated</dt><dd>2026-12-21</dd>
+<dt>Applies to</dt><dd><ul><li>NGINX Products</li><li>NGINX Plus: R35</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164679">https://my.f5.com/manage/s/article/K000164679</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>NGINX Plus serving static single-page application (SPA) assets (JavaScript, CSS, JSON, SVG) from the local filesystem reaches CPU saturation at a few thousand requests per second. Gzip and Brotli compression is applied on the fly to every response, so NGINX reads and recompresses the same files on each request. Each request consumes about 3 ms of CPU.</p>
+<h2>Environment</h2>
+<ul><li>NGINX Plus R35 (nginx/1.29.0, nginx-plus-r35-p1) on RHEL 9.6</li><li>8 CPU cores and 16 GB RAM per server; four identical servers behind an F5 Network Load Balancer</li><li>Static content served directly from the local filesystem (<span style="background-color: #f1f1f1;">root</span> or <span style="background-color: #f1f1f1;">alias</span>), including JavaScript, CSS and JSON files of SPAs</li><li>Before the migration, traffic went through an NGINX reverse proxy with <span style="background-color: #f1f1f1;">proxy_cache</span>, and static content was served by application pods</li><li>Before the change, <span style="background-color: #f1f1f1;">brotli_comp_level 6</span> and <span style="background-color: #f1f1f1;">gzip_comp_level 6</span> were enabled globally, with on-the-fly compression of local and proxied responses. <span style="background-color: #f1f1f1;">brotli_static</span> and <span style="background-color: #f1f1f1;">gzip_static</span> were not enabled for the static assets.</li></ul>
+<h2>Cause</h2>
+<p>On-the-fly compression of static assets was the primary cause of the CPU saturation. With <span style="background-color: #f1f1f1;">gzip_comp_level 6</span> and <span style="background-color: #f1f1f1;">brotli_comp_level 6</span> active for all responses, NGINX read and recompressed the same JavaScript, CSS and JSON files on every request. This cost about 3 ms of CPU per request and saturated the workers at a few thousand requests per second. Serving pre-compressed files removes the compression work from the request path.</p>
+<h2>Answer/Recommended Actions</h2>
+<ol><li>Pre-compress all static assets at build time, creating <strong>.br</strong> and <strong>.gz</strong> files next to each original (for example <strong>.js</strong>, <strong>.css</strong>, <strong>.json</strong>, <strong>.svg</strong>).</li><li>In the server context that serves the static content, enable pre-compressed serving:
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">brotli_static on;</span></p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">gzip_static on;</span></p>
+</li><li>Verify that every frequently requested static file has both a <strong>.br</strong> and a <strong>.gz</strong> version before the change goes to production. In benchmarks, runs at compression level 9 with static serving showed higher CPU than levels 4 to 6. This can indicate that some files were still compressed on the fly. When a pre-compressed file is served, the compression level should not affect CPU.</li><li>Reload NGINX after checking the configuration with <span style="background-color: #f1f1f1;">nginx -t</span>. Apply changes one server at a time and compare CPU usage with the other servers under the same traffic.</li><li>Monitor CPU usage and the <strong>connection_request</strong> field in the access log after the change to confirm connection reuse.</li></ol>
+<p>Optional steps from the case (not separately validated for CPU impact):</p>
+<ul><li>Enable HTTP/2 with <span style="background-color: #f1f1f1;">http2 on;</span> in the default server block or at the <strong>http</strong> level. The load balancer then negotiates HTTP/2 with NGINX. In the customer&#39;s production test, enabling HTTP/2 alone did not change CPU usage.</li><li>Consider <span style="background-color: #f1f1f1;">ssl_session_cache shared:SSL:50m;</span> and <span style="background-color: #f1f1f1;">ssl_session_timeout 1h;</span> for TLS session resumption. This was recommended but not validated in the case.</li><li>In the customer&#39;s short test, <span style="background-color: #f1f1f1;">sendfile on;</span> and <span style="background-color: #f1f1f1;">tcp_nopush on;</span> showed no clear CPU improvement. Their effect may only appear under heavier load.</li></ul>
+<h2>Additional Information</h2>
+<ul><li>Interim option: lowering <span style="background-color: #f1f1f1;">gzip_comp_level</span> and <span style="background-color: #f1f1f1;">brotli_comp_level</span> to 4 reduces CPU compared with level 6 or 9, but in benchmarks it did not reach the CPU level of pre-compressed files. Pre-compression is the most effective change for this workload.</li><li><span style="background-color: #f1f1f1;">proxy_cache</span> and the cache manager apply only to proxied responses. They do not apply to files served with <span style="background-color: #f1f1f1;">root</span> or <span style="background-color: #f1f1f1;">alias</span>. For locally served files, the Linux page cache keeps file contents in memory. <span style="background-color: #f1f1f1;">open_file_cache</span> reduces open and stat calls but is not the main fix for compression cost.</li><li>Benchmark results (60 runs, 400 RPS, keep-alive): with static pre-compressed files, CPU was about 13 to 26%, and p50 latency stayed below 2.5 ms. With on-the-fly compression at levels 6 and 9, CPU was about 90 to 100%, and latency rose to hundreds of milliseconds.</li><li>Compression changes the response size. Uncompressed responses at the tested rate used about 5 times more bandwidth than compressed responses.</li><li>Compression on reverse-proxy servers is not covered by this article. For proxied responses, the backend can compress, or responses can be cached with <span style="background-color: #f1f1f1;">proxy_cache</span>.</li></ul>
+</article>
+</body>
+</html>

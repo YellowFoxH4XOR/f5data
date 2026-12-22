@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164680: NGINX Plus &quot;SSL_do_handshake() failed (bad record mac) while SSL handshaking to upstream&quot; when proxy_ssl_session_reuse is enabled</title>
+<meta name="description" content="Support Solution: NGINX Plus &quot;SSL_do_handshake() failed (bad record mac) while SSL handshaking to upstream&quot; when proxy_ssl_session_reuse is enabled — [crit] SSL_do_handshake() failed (SSL: error:0A000119:SSL routines::decryption failed or bad record mac error:0A000139:SSL routines::record layer failure) while SSL handshaking to upstream">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164680">
+</head>
+<body>
+<header>
+<h1>K000164680: NGINX Plus &quot;SSL_do_handshake() failed (bad record mac) while SSL handshaking to upstream&quot; when proxy_ssl_session_reuse is enabled</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Published</dt><dd>2026-12-21</dd>
+<dt>Updated</dt><dd>2026-12-21</dd>
+<dt>Applies to</dt><dd><ul><li>NGINX Products</li><li>NGINX Plus: 37.0.7</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164680">https://my.f5.com/manage/s/article/K000164680</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>NGINX Plus intermittently fails during the TLS handshake to an upstream group with the following error in the error log:</p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">[crit] SSL_do_handshake() failed (SSL: error:0A000119:SSL routines::decryption failed or bad record mac error:0A000139:SSL routines::record layer failure) while SSL handshaking to upstream</span></p>
+<p>Requests proxied through NGINX fail during the upstream TLS handshake, while direct connections between the two applications succeed. Several host names were proxied to the same group of four Example Company Content Platform (HCP) S3 servers, and the error occurred for all host names and all four upstream servers.</p>
+<h2>Environment</h2>
+<ul><li>NGINX Plus R37.0.7 (nginx/1.29.8), built with OpenSSL 3.5.8</li><li>Client-side TLS 1.2 and TLS 1.3 on the frontend virtual server (port 443)</li><li>Upstream: Example Company Content Platform (HCP) S3 bucket served by four HCP servers</li><li>Several host names proxied to the same upstream server group</li><li>No firewall or TLS inspection device between the NGINX host and the upstream</li><li>Relevant configuration in the <strong><span style="background-color: #f1f1f1;">location /</span></strong> block:
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">proxy_ssl_server_name on;</span></p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">proxy_ssl_name $host;</span></p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">proxy_ssl_verify off;</span></p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">proxy_http_version 1.1;</span></p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;"># proxy_ssl_session_reuse left at default (on)</span></p>
+</li></ul>
+<h2>Cause</h2>
+<p>Disabling <strong><span style="background-color: #f1f1f1;">proxy_ssl_session_reuse</span></strong> for the affected location eliminated the error, so the failure is linked to TLS session reuse on the NGINX-to-upstream connections. With session reuse enabled (the default), resumed TLS sessions toward the HCP servers failed during the handshake, which produced the bad record mac error.</p>
+<h2>Answer/Recommended Actions</h2>
+<ol><li>In the <strong>location</strong> block that proxies to the upstream, add the following directive. Keep the other proxy directives unchanged:
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">proxy_ssl_session_reuse off;</span></p>
+</li><li>Validate and apply the configuration:<br><span style="background-color: #f1f1f1;">nginx -t &amp;&amp; nginx -s reload</span></li><li>Confirm the fix by counting new errors logged after the reload. Replace <strong>YYYY/MM/DD HH:MM:SS</strong> with the reload time and <strong>&lt;error_log_path&gt;</strong> with the path to the NGINX error log for the virtual server:<br><span style="background-color: #f1f1f1;">awk &#39;$1&quot; &quot;$2 &gt;= &quot;YYYY/MM/DD HH:MM:SS&quot;&#39; &lt;error_log_path&gt; | grep -c &quot;bad record mac&quot;</span><br>A count of zero indicates the issue is resolved.</li><li>After any change to upstream TLS settings, the NGINX version, or the HCP configuration, monitor the error log for &quot;bad record mac&quot; entries.</li></ol>
+<h2>Additional Information</h2>
+<ul><li>The change only disables TLS session resumption for the affected location. Other locations keep the default behavior unless they are changed too.</li><li>The error text is the same as in some other NGINX and BIG-IP TLS issues, but those articles describe different causes. See Related Content.</li></ul>
+</article>
+</body>
+</html>

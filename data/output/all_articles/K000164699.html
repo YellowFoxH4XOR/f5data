@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164699: Advanced WAF Event Logging Stops When the asm_config_server Process Exceeds MaxMemorySize</title>
+<meta name="description" content="Support Solution: Advanced WAF Event Logging Stops When the asm_config_server Process Exceeds MaxMemorySize — BIG-IP ASM stops writing event logs to local storage. Traffic processing continues, but no new request log entries are recorded.">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164699">
+</head>
+<body>
+<header>
+<h1>K000164699: Advanced WAF Event Logging Stops When the asm_config_server Process Exceeds MaxMemorySize</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Published</dt><dd>2026-12-22</dd>
+<dt>Updated</dt><dd>2026-12-22</dd>
+<dt>Applies to</dt><dd><ul><li>BIG-IP</li><li>BIG-IP ASM: 17.X.X, 21.X.X, 16.X.X, 15.X.X, 21.1.X, 21.1.0, 21.0.X, 21.0.0, 17.5.X, 17.5.1, 17.5.0, 17.1.X, 17.1.3, 17.1.2, 17.1.1, 17.1.0, 17.0.X, 17.0.0, 16.1.X, 16.1.6, 16.1.5, 16.1.4, 16.1.3, 16.1.2, 16.1.1, 16.1.0, 16.0.X, 16.0.1, 16.0.0, 15.1.X, 15.1.10, 15.1.9, 15.1.8, 15.1.7, 15.1.6, 15.1.5, 15.1.4, 15.1.3, 15.1.2, 15.1.1, 15.1.0, 15.0.X, 15.0.1, 15.0.0</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164699">https://my.f5.com/manage/s/article/K000164699</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>BIG-IP ASM stops writing event logs to local storage. Traffic processing continues, but no new request log entries are recorded.</p>
+<p>Log message in <strong>/var/log/ts/asm_config_server.log</strong>:</p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">asm_config_server.pl|INFO|&lt;date/time&gt;|&lt;pid&gt;|ASMConfig::Handler::handle_error,,Code: 406, Error message = Process size (471904256) has exceeded max size (471859200)</span></p>
+<p>This occurs when the <strong>asm_config_server</strong> process grows beyond the <strong>MaxMemorySize</strong> limit, which defaults to 471859200 bytes (450 MB). Event logging stops after this condition occurs.</p>
+<h2>Environment</h2>
+<ul><li>Large Advanced WAF configurations (large policy and configuration size)</li></ul>
+<h2>Cause</h2>
+<p>The <strong>asm_config_server</strong> process exceeds the default <strong>MaxMemorySize</strong> (450 MB) because of the size of the Advanced WAF configuration. When this happens, ASM event logging stops.</p>
+<h2>Recommended Actions</h2>
+<p><strong>Recovery (immediate):</strong></p>
+<ol><li>Restart the ASM logging-related daemons. This does not affect traffic processing.<br><span style="background-color: #f1f1f1;">pkill -f asm_config_server</span><br><span style="background-color: #f1f1f1;">pkill -f pabnagd</span><br><span style="background-color: #f1f1f1;">pkill -f asmlogd</span></li></ol>
+<p><strong>Permanent resolution:</strong></p>
+<p>Increase <strong>MaxMemorySize</strong> from 450 MB to 750 MB. Perform this in a maintenance window because it requires an ASM restart.</p>
+<ol><li>Back up the configuration file.<br><span style="background-color: #f1f1f1;">cp /etc/ts/tools/asm_config_server.cfg /etc/ts/tools/asm_config_server.cfg.bak</span></li><li>Open <strong>/etc/ts/tools/asm_config_server.cfg</strong> in a text editor (for example, <strong>nano</strong> or <strong>vi</strong>).</li><li>Change the value of <strong>MaxMemorySize</strong> from <strong>471859200</strong> (450 MB) to <strong>786432000</strong> (750 MB).<br><span style="font-family: &#39;courier new&#39;, courier, monospace;">MaxMemorySize=786432000</span></li><li>Restart ASM.<br><span style="background-color: #f1f1f1;">bigstart restart asm</span></li><li>On each device in a device group, repeat steps 1 to 4. The file is not synchronized by configsync, so the standby device must be modified manually and ASM restarted on it.</li></ol>
+<p><strong>Preserving the change across software upgrades:</strong></p>
+<p>The <strong>MaxMemorySize</strong> value reverts to 471859200 after a software upgrade. Before upgrading, copy the modified file to the target volume, as described in <a href="https://support.f5.com/csp/article/K000149262" target="_blank">K000149262</a>.</p>
+<ol><li>Create a mount point.<br><span style="background-color: #f1f1f1;">mkdir /var/tmp/mnt</span></li><li>Mount the target volume read-write. Replace <strong>N</strong> with the target volume number (for example, <strong>HD1.3</strong> = <strong>3</strong>).<br><span style="background-color: #f1f1f1;">mount -o rw /var/vg-bd-sda/set.N.root /var/tmp/mnt</span></li><li>Copy the file to the target volume.<br><span style="background-color: #f1f1f1;">cp /etc/ts/tools/asm_config_server.cfg /var/tmp/mnt/etc/ts/tools/asm_config_server.cfg</span></li><li>Unmount the target volume.<br><span style="background-color: #f1f1f1;">umount /var/tmp/mnt</span></li></ol>
+<h2>Additional Information</h2>
+<ul><li><strong>Expected behavior:</strong> Event logs are written continuously while <strong>asm_config_server</strong> stays under <strong>MaxMemorySize</strong>.</li><li><strong>Unexpected behavior:</strong> Event logs stop, and <strong>asm_config_server.log</strong> contains the &quot;has exceeded max size&quot; message.</li><li>Log rotation may remove the relevant entries before the issue is investigated. Collect the <strong>asm_config_server.log*</strong> files as soon as the issue is seen.</li><li>Restarting the daemons is a temporary recovery only. The issue can recur if the configuration remains large and <strong>MaxMemorySize</strong> is not increased.</li></ul>
+</article>
+</body>
+</html>

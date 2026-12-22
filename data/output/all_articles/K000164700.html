@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164700: Failing PQC test</title>
+<meta name="description" content="Support Solution: Failing PQC test — * TLS connect error: error:0A000410:SSL routines::ssl/tls alert handshake failure">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164700">
+</head>
+<body>
+<header>
+<h1>K000164700: Failing PQC test</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Published</dt><dd>2026-12-22</dd>
+<dt>Updated</dt><dd>2026-12-22</dd>
+<dt>Applies to</dt><dd><ul><li>BIG-IP</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164700">https://my.f5.com/manage/s/article/K000164700</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>On BIG-IP LTM, TLS handshakes fail with <code>alert handshake failure</code> for clients that offer the X25519MLKEM768 key exchange group, while clients that offer X25519 complete the handshake on the same virtual server. The cipher group&#39;s DH-Groups Result omits X25519MLKEM768, even though the cipher rule defines it. Example client output:</p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">curl -I -v --curves X25519MLKEM768 https://&lt;virtual_server&gt;</span></p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">* TLSv1.3 (IN), TLS alert, handshake failure (552):</span></p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">* TLS connect error: error:0A000410:SSL routines::ssl/tls alert handshake failure</span></p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">curl: (35) TLS connect error: error:0A000410:SSL routines::ssl/tls alert handshake failure</span></p>
+<p> </p>
+<p>With <span style="background-color: #f1f1f1;">curl --curves X25519 https://&lt;virtual_server&gt;</span>, the same request succeeds (HTTP/1.1 200).</p>
+<h2>Environment</h2>
+<ul><li>Client SSL profile with <strong>cipher-group</strong> set to a custom cipher group</li><li>Cipher group <strong>/Common/CIPHERGRP_PQC</strong> that uses cipher rule <strong>/Common/CIPHERRULE_PQC</strong></li><li>Cipher rule <span style="background-color: #f1f1f1;">dh-groups X25519:X25519MLKEM768:DEFAULT</span></li><li>The cipher rule was placed in the &quot;Restrict the Allowed List&quot; (<strong>require</strong>) box of the cipher group, with no &quot;Allow&quot; list entries</li></ul>
+<h2>Cause</h2>
+<p>The cipher rule was placed only in the &quot;Restrict the Allowed List&quot; (<strong>require</strong>) of the cipher group, and the &quot;Allow&quot; list was empty. The Restrict list only trims suites and groups that the Allow list already permits. With an empty Allow list, nothing is permitted, so X25519MLKEM768 is excluded from the group&#39;s DH-Groups Result and the handshake fails. This is working as designed.</p>
+<h2>Answer/Recommended Actions</h2>
+<ol><li>Log in to the BIG-IP configuration utility, and go to <strong>Local Traffic</strong> &gt; <strong>Ciphers</strong> &gt; <strong>Groups</strong>.</li><li>Select the affected cipher group (for example, /Common/CIPHERGRP_PQC).</li><li>Move the cipher rule (for example, /Common/CIPHERRULE_PQC) from the <strong>Restrict the Allowed list</strong> box to the <strong>Allow the following list</strong> box.</li><li>Click <strong>Update</strong>, then save the configuration and confirm config sync if the device is in a sync group.</li><li>Verify the DH-Groups Result includes X25519MLKEM768:<br><span style="background-color: #f1f1f1;">tmsh show ltm cipher group /Common/CIPHERGRP_PQC</span><br>The configuration should resemble the following:
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">ltm cipher group /Common/CIPHERGRP_PQC {<br></span><span style="font-family: &#39;courier new&#39;, courier, monospace;">    allow {<br></span><span style="font-family: &#39;courier new&#39;, courier, monospace;">        /Common/CIPHERRULE_PQC { }<br></span><span style="font-family: &#39;courier new&#39;, courier, monospace;">    }<br></span><span style="font-family: &#39;courier new&#39;, courier, monospace;">}</span></p>
+</li><li>Test the handshake with a client that offers the hybrid group, for example <span style="background-color: #f1f1f1;">curl --curves X25519MLKEM768 https://&lt;virtual_server&gt;</span>. Confirm that it succeeds.</li></ol>
+<h2>Additional Information</h2>
+<ul><li>The Allow list defines the permitted suites and groups. The Restrict the Allowed list further trims what the Allow list permits. It does not add anything.</li><li>Using only the Restrict list with an empty Allow list permits nothing for that rule. An Allow entry alone is sufficient when it lists exactly the suites and groups you need.</li><li>Before the fix, <span style="background-color: #f1f1f1;">show ltm cipher group</span> showed X25519 in the DH-Groups Result but not X25519MLKEM768, which matches the handshake failure for clients that offer only X25519MLKEM768.<a href="https://my.f5.com/manage/s/article/K000161411" target="_blank" rel="noopener noreferrer"></a></li></ul>
+</article>
+</body>
+</html>
