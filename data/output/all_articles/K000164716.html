@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164716: NGINX Plus Stream TLS Passthrough: Health Checks Cannot Validate HTTPS Content</title>
+<meta name="description" content="Support Solution: NGINX Plus Stream TLS Passthrough: Health Checks Cannot Validate HTTPS Content — NGINX Plus configured as a stream-based reverse proxy for TCP port 443 with TLS passthrough cannot perform an HTTPS-aware, content-based health check. A match block that sends an HTTP request and…">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164716">
+</head>
+<body>
+<header>
+<h1>K000164716: NGINX Plus Stream TLS Passthrough: Health Checks Cannot Validate HTTPS Content</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Published</dt><dd>2026-12-22</dd>
+<dt>Updated</dt><dd>2026-12-22</dd>
+<dt>Applies to</dt><dd><ul><li>NGINX Products</li><li>NGINX Plus</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164716">https://my.f5.com/manage/s/article/K000164716</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>NGINX Plus configured as a stream-based reverse proxy for TCP port 443 with TLS passthrough cannot perform an HTTPS-aware, content-based health check. A match block that sends an HTTP request and evaluates response content cannot validate HTTPS content when TLS is not terminated by NGINX Plus.</p>
+<h2>Environment</h2>
+<ul><li>Stream-based reverse proxy for backend TCP port 443</li><li>TLS passthrough enabled; TLS termination is not configured on the proxy</li><li>Passive health-check settings: <strong>max_fails=3 fail_timeout=10s</strong> (these vary by environment)</li></ul>
+<h2>Cause</h2>
+<p>The requested HTTPS/content-based health check is incompatible with the TLS-passthrough architecture. In the stream{} context, NGINX Plus forwards TCP/TLS traffic without terminating TLS. It cannot send an HTTP request over HTTPS, perform an HTTPS-aware health check, or inspect returned HTTP content. Stream health checks validate TCP connectivity only.</p>
+<h2>Answer/Recommended Actions</h2>
+<p>If HTTPS content monitoring is required, move the proxy configuration and health check to the <strong>http{}</strong> context and terminate TLS on the frontend. </p>
+<p>Option 1: HTTPS/content-based checks (requires TLS termination)</p>
+<p>Move the proxy and health check to the <strong>http{}</strong> context, terminate TLS on the frontend, and configure the backend HTTPS connection. The example below shows the required structure. Replace the placeholders with your values.<code>http {<br>    match alive_check {<br>        status 200;<br>        body ~ &quot;I am ON&quot;;<br>    }<br>    upstream vip_backend {<br>        zone vip_backend 64k;<br>        server z.z.z.z:443;<br>    }<br>    server {<br>        listen x.x.x.x:443 ssl;<br>        ssl_certificate /path/to/frontend.crt;<br>        ssl_certificate_key /path/to/frontend.key;<br>        location / {<br>            proxy_pass <a href="https://vip" target="_blank" rel="noopener noreferrer">https://vip</a>_backend;<br>            proxy_ssl_server_name on;<br>            proxy_ssl_name backend.example.com;<br>            proxy_ssl_verify on;<br>            proxy_ssl_trusted_certificate /path/to/backend-ca.pem;<br>            proxy_ssl_verify_depth 2;<br>            health_check uri=/ match=alive_check interval=5s fails=3 passes=2;<br>        }<br>    }<br>}</code></p>
+<p>The <strong>proxy_ssl_*</strong> directives control the backend TLS connection, including SNI, certificate name, and certificate verification. The <strong>health_check</strong> and <strong>match </strong>directives run the content check over that HTTPS connection.</p>
+<p style="padding-left: 40px;">Note: The <strong>proxy_pass <a href="https://vip" target="_blank">https://vip</a>_backend; </strong>is a placeholder. Replace it with the real backend server URL.</p>
+<p>Reference:</p>
+<ul><li><a href="https://nginx.org/en/docs/http/ngx_http_proxy_module.html" target="_blank" rel="noopener noreferrer">ngx_http_proxy_module (proxy_ssl_* directives)</a></li><li><a href="https://nginx.org/en/docs/http/ngx_http_upstream_hc_module.html" target="_blank" rel="noopener noreferrer">ngx_http_upstream_hc_module (health_check and match)</a></li></ul>
+<p>Option 2: Retain TLS passthrough (TCP-only check) Keep <strong>proxy_pass</strong> in <strong>stream{}</strong> with no TLS termination, and use: <strong>health_check interval=5s fails=3 passes=2; </strong>This validates TCP connectivity only and does not validate HTTPS content.<code>stream {<br>    upstream vip_backend {<br>        zone vip_backend 64k;<br>        server z.z.z.z:443 max_fails=0;<br>    }<br>    server {<br>        listen x.x.x.x:443;<br>        proxy_pass vip_backend;<br>        proxy_connect_timeout 10s;<br>        proxy_timeout 300s;<br>        health_check interval=5s fails=3 passes=2;<br>        health_check_timeout 2s;<br>    }<br>}<br></code></p>
+<p>Option 3: Retain TLS passthrough and read TLS metadata <strong>ssl_preread on; </strong>in <strong>stream{}</strong> exposes SNI, TLS version, and ALPN.</p>
+<p>It does not decrypt TLS or inspect HTTP content.<code>server {<br>    listen x.x.x.x:443;<br>    proxy_pass vip_backend;<br>    proxy_connect_timeout 10s;<br>    proxy_timeout 300s;<br>    health_check interval=5s fails=3 passes=2;<br>    health_check_timeout 2s;<br>}</code></p>
+<p> </p>
+<p>Passive health checks: When active checks are configured, passive checks can also remove servers. To disable them, set <strong>max_fails=0</strong> on each <strong>server </strong>directive, as described in <a href="https://my.f5.com/manage/s/article/K000149965" target="_blank" rel="noopener noreferrer">K000149965: Nginx Plus - How to Disable Passive Health Checks</a>. This applies only when active checks are used. </p>
+<h2>Additional Information</h2>
+<p>A stream health check can include a match block, but this does not make the check HTTPS-aware when NGINX Plus operates in TLS-passthrough mode.</p>
+</article>
+</body>
+</html>
