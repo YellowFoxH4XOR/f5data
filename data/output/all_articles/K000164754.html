@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164754: CIS VirtualServer CRD: HTTP/2 Client Profile Not Applied for Direct h2c (Clear-Text HTTP/2) Traffic</title>
+<meta name="description" content="Article: CIS VirtualServer CRD: HTTP/2 Client Profile Not Applied for Direct h2c (Clear-Text HTTP/2) Traffic — When a VirtualServer CRD specifies an HTTP/2 client profile in spec.profiles.http2.client for direct clear-text HTTP/2 (h2c) traffic, F5 Container Ingress Services (CIS) 2.20.x creates the BIG-IP…">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164754">
+</head>
+<body>
+<header>
+<h1>K000164754: CIS VirtualServer CRD: HTTP/2 Client Profile Not Applied for Direct h2c (Clear-Text HTTP/2) Traffic</h1>
+<dl>
+<dt>Type</dt><dd>Article</dd>
+<dt>Published</dt><dd>2026-12-24</dd>
+<dt>Updated</dt><dd>2026-12-24</dd>
+<dt>Applies to</dt><dd><ul><li>F5 Automation and Orchestration</li><li>F5 BIG-IP Container Ingress Services</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164754">https://my.f5.com/manage/s/article/K000164754</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>When a VirtualServer CRD specifies an HTTP/2 client profile in <code>spec.profiles.http2.client</code> for direct clear-text HTTP/2 (h2c) traffic, F5 Container Ingress Services (CIS) 2.20.x creates the BIG-IP virtual server without reporting an error. The HTTP/2 profile is omitted from the resulting virtual server.</p>
+<p>Observed behavior:</p>
+<ul><li>The generated virtual server contains only <span style="background-color: #f1f1f1;">/Common/http</span> and <span style="background-color: #f1f1f1;">/Common/httprouter</span> in its profiles.</li><li>The HTTP/2 profile declared in the CRD (for example, <span style="background-color: #f1f1f1;">/Common/prof_http2_h2c</span>) does not appear in the configuration.</li><li>CIS does not log an error or warning for the omitted profile.</li></ul>
+<p>Example CRD fragment:</p>
+<p><code>apiVersion: &quot;cis.f5.com/v1&quot;<br>kind: VirtualServer<br>metadata:<br>  name: httpbin-virtual-server-h2c<br>  labels:<br>    f5cr: &quot;true&quot;<br>spec:<br>  host: httpbin2.example.com<br>  virtualServerAddress: &quot;10.105.5.151&quot;<br>  profiles:<br>    http2:<br>      client: /Common/prof_http2_h2c<br>  pools:<br>    - path: /<br>      service: httpbin<br>      servicePort: 8080</code></p>
+<h2>Environment</h2>
+<ul><li>BIG-IP Virtual Edition 17.5.1.5, active/standby pair</li><li>F5 Container Ingress Services (CIS) 2.20.3 or 2.20.4, standalone mode</li><li>AS3 3.57</li><li>OpenShift 4.20</li><li>Traffic type: direct h2c (clear-text HTTP/2, no TLS)</li><li>VirtualServer CRD with <code>spec.profiles.http2.client</code> referencing a custom HTTP/2 profile</li></ul>
+<h2>Cause</h2>
+<p>CIS 2.20.3 and 2.20.4 do not support applying an HTTP/2 client profile from a VirtualServer CRD for direct h2c (no TLS). The profile is omitted from the generated virtual server configuration, and CIS does not report an error. This is a product limitation, not a configuration error.</p>
+<p>This limitation is tracked as RFE ID2736765 (HTTP/2 profile support for VirtualServer CRD). Engineering has confirmed this is an open enhancement request, not an existing capability. It is likely to be targeted for CIS 2.21. Status is subject to change.</p>
+<h2>Answer/Recommended Actions</h2>
+<p><strong>Direct h2c (no TLS):</strong> No supported workaround has been identified. To track progress, contact your F5 account team and reference RFE ID2736765.</p>
+<p><strong>HTTP/2 over TLS (validated in an F5 lab):</strong> If your deployment can use TLS, you can apply an HTTP/2 profile through the VirtualServer CRD with the following steps:</p>
+<ol><li>Create a client SSL profile on BIG-IP with renegotiation disabled. HTTP/2 over TLS 1.2 requires renegotiation to be disabled.</li><li>Create a TLSProfile CRD that references the client SSL profile:
+<p><code>apiVersion: cis.f5.com/v1<br>kind: TLSProfile<br>metadata:<br>  name: reencrypt-tls-httpbin2<br>  labels:<br>    f5cr: &quot;true&quot;<br>spec:<br>  tls:<br>    termination: edge<br>    clientSSL: /Common/client-tls<br>  reference: bigip<br>  hosts:<br>    - httpbin2.example.com</code></p>
+</li><li>Create an HTTP/2 profile on BIG-IP that inherits from <span style="background-color: #f1f1f1;">/Common/http2</span>.</li><li>Create a VirtualServer CRD that sets <code>tlsProfileName</code> to the TLSProfile and sets <code>spec.profiles.http2.client</code> to the HTTP/2 profile:
+<p><code>apiVersion: &quot;cis.f5.com/v1&quot;<br>kind: VirtualServer<br>metadata:<br>  name: httpbin-virtual-server-http2<br>  labels:<br>    f5cr: &quot;true&quot;<br>spec:<br>  host: httpbin2.example.com<br>  virtualServerAddress: &quot;10.105.5.151&quot;<br>  tlsProfileName: reencrypt-tls-httpbin2<br>  profiles:<br>    http2:<br>      client: /Common/http2_cs<br>  pools:<br>    - path: /<br>      service: httpbin<br>      servicePort: 8080</code></p>
+</li><li>Verify on BIG-IP that the virtual server includes the client SSL profile (context <code>clientside</code>) and the HTTP/2 profile.</li></ol>
+<h2>Additional Information</h2>
+<p><strong>Expected behavior with the TLS workaround:</strong> The virtual server includes <span style="background-color: #f1f1f1;">/Common/client-tls</span> (context <code>clientside</code>) and <span style="background-color: #f1f1f1;">/Common/http2_cs</span>, along with <span style="background-color: #f1f1f1;">/Common/http</span> and <span style="background-color: #f1f1f1;">/Common/f5-tcp-progressive</span>.</p>
+<p><strong>Why renegotiation must be disabled:</strong> Per RFC 9113 §9.2.1, a TLS 1.2 connection carrying HTTP/2 must have renegotiation disabled. If the peer attempts renegotiation, the endpoint must close the connection with a PROTOCOL_ERROR. TLS 1.3 does not support renegotiation.</p>
+<p><strong>Expected versus unexpected behavior:</strong></p>
+<ul><li>Expected in CIS 2.20.x: the HTTP/2 profile is omitted for direct h2c VirtualServer CRDs. No error is reported.</li><li>Unexpected: the HTTP/2 profile is omitted when TLS is used with a renegotiation-disabled client SSL profile, as in the steps above.</li></ul>
+<p>-----------The Source Code below should be copied into the Related Content section of SalesForce Knowledge ---------</p>
+<ul><li><a href="https://support.f5.com/csp/article/K47440400" target="_blank">K47440400: Overview of BIG-IP support for HTTP/2, h2c</a></li></ul>
+</article>
+</body>
+</html>

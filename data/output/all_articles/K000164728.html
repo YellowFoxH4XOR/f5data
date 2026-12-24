@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164728: Configuring email alerts for BIG-IP HA failover (traffic-group ACTIVE, STANDBY, and OFFLINE)</title>
+<meta name="description" content="Support Solution: Configuring email alerts for BIG-IP HA failover (traffic-group ACTIVE, STANDBY, and OFFLINE) — Email alerts for HA traffic-group state changes (failover from active to standby, or HA peer becoming unavailable) are not delivered from custom alerts defined in the user alert configuration file.…">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164728">
+</head>
+<body>
+<header>
+<h1>K000164728: Configuring email alerts for BIG-IP HA failover (traffic-group ACTIVE, STANDBY, and OFFLINE)</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Published</dt><dd>2026-12-23</dd>
+<dt>Updated</dt><dd>2026-12-23</dd>
+<dt>Applies to</dt><dd><ul><li>BIG-IP</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164728">https://my.f5.com/manage/s/article/K000164728</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>Email alerts for HA traffic-group state changes (failover from active to standby, or HA peer becoming unavailable) are not delivered from custom alerts defined in the user alert configuration file. Test emails sent from both HA nodes are delivered. The alerts deliver email only when the outbound SMTP settings are correct.</p>
+<h2>Environment</h2>
+<ul><li>
+<p>BIG-IP in an HA pair</p>
+</li><li>
+<p>SMTP configured on the devices (sys outbound-smtp)</p>
+</li><li>
+<p>Custom email alerts in the user alert configuration file (/config/user_alert.conf)</p>
+</li></ul>
+<h2>Cause</h2>
+<p>Need to send email alerts for any failover events in a high-availability environment.</p>
+<h2>Answer/Recommended Actions</h2>
+<ol><li>
+<p>Log in to the BIG-IP CLI on each HA peer.</p>
+</li><li>
+<p>Enter bash mode, then run the following commands:</p>
+<p>bash</p>
+<p>tmsh modify /sys outbound-smtp from-line-override enabled</p>
+<p>tmsh modify /sys outbound-smtp mailhub &lt;mailhub-ip&gt;:&lt;port-number&gt;</p>
+<p>tmsh save sys config</p>
+</li><li>
+<p>Add the HA alerts to the <strong>/config/user_alert.conf</strong> on each device. Replace the placeholders with your values:</p>
+<p>alert BIGIP_STANDBY &quot;010c0052:5: Standby for traffic group traffic-group-1&quot; {</p>
+<p>    email toaddress=&quot;&lt;recipient-email&gt;&quot;</p>
+<p>    fromaddress=&quot;&lt;sender-address&gt;&quot;</p>
+<p>    body=&quot;traffic-group-1 STANDBY&quot;</p>
+<p>}</p>
+<p>alert BIGIP_ACTIVE &quot;010c0053:5: Active for traffic group traffic-group-1&quot; {</p>
+<p>    email toaddress=&quot;&lt;recipient-email&gt;&quot;</p>
+<p>    fromaddress=&quot;&lt;sender-address&gt;&quot;</p>
+<p>    body=&quot;traffic-group-1 ACTIVE&quot;</p>
+<p>}</p>
+<p>alert BIGIP_OFFLINE &quot;010c0054:5: Offline for traffic group traffic-group-1&quot; {</p>
+<p>    email toaddress=&quot;&lt;recipient-email&gt;&quot;</p>
+<p>    fromaddress=&quot;&lt;sender-address&gt;&quot;</p>
+<p>    body=&quot;traffic-group-1 OFFLINE&quot;</p>
+<p>}</p>
+</li><li>
+<p>Restart the alertd process after editing the file, enter the following command: tmsh restart sys service alertd. This step follows the procedure in <a target="_blank" rel="noopener noreferrer" href="https://my.f5.com/manage/s/article/K59616664">K59616664: Configuring email alerts for pool, virtual server, and pool member availability status changes</a>.</p>
+</li><li>
+<p>Test the alert path. Open two SSH sessions to the BIG-IP:</p>
+<ul><li>
+<p>Session 1: run ping &lt;mailhub-ip&gt;, then ip r g &lt;mailhub-ip&gt;, then tcpdump -nni 0.0:nnn host &lt;mailhub-ip&gt; -v -s0 -w &lt;capture-file&gt;.</p>
+</li><li>
+<p>Session 2: run bash, then logger -p local0.notice &quot;010c0053:5: Active for traffic group traffic-group-1&quot;.</p>
+</li><li>
+<p>Confirm that the email is delivered. Use the packet capture to check the SMTP exchange if it is not.</p>
+</li></ul>
+</li></ol>
+<h2>Additional Information</h2>
+<ul><li>
+<p>The from-line-override setting is disabled by default. Use <strong>enabled</strong> when custom alerts use a non-default <strong>fromaddress</strong>. See <a target="_blank" rel="noopener noreferrer" href="https://my.f5.com/manage/s/article/K24255391">K24255391: BIG-IP replacing SMTP sender email address from the one configured.</a></p>
+</li><li>
+<p>outbound-smtp mailhub is used by the system&#39;s ssmtp utility for locally generated alerts. It can only be configured with tmsh. smtp-server is used by AVR, ASM, and APM report delivery. See <a target="_blank" rel="noopener noreferrer" href="https://my.f5.com/manage/s/article/K45161233">K45161233: What is the difference between outbound-smtp and smtp-server in bigip_base.conf?</a></p>
+</li><li>
+<p>Hypothesis (unconfirmed): The message IDs 010c0052:5 (Standby), 010c0053:5 (Active), and 010c0054:5 (Offline) are used as examples. Verify them against the F5 log message references before relying on them in production. The specific alert that produced the delivered email during an actual failover is not confirmed.</p>
+</li><li>
+<p>Hypothesis (unconfirmed): The OFFLINE alert is the trigger for HA peer unavailability. This is not confirmed.</p>
+</li><li>
+<p>The <strong>fromaddress</strong> value in the alert appends the BIG-IP hostname domain. Some mail servers may reject messages with an unexpected sender. See <a target="_blank" rel="noopener noreferrer" href="https://my.f5.com/manage/s/article/K24255391">K24255391: BIG-IP replacing SMTP sender email address from the one configured.</a></p>
+</li></ul>
+</article>
+</body>
+</html>
