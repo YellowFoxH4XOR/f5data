@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164750: SELinux debug guidance beginning BIG-IP 21.1.1</title>
+<meta name="description" content="Knowledge: SELinux debug guidance beginning BIG-IP 21.1.1 — Beginning in BIG-IP 21.1.1, BIG-IP introduces control plane security hardening, including updated SELinux policies for the file system and reduced-privilege operation for several system daemons. The…">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164750">
+</head>
+<body>
+<header>
+<h1>K000164750: SELinux debug guidance beginning BIG-IP 21.1.1</h1>
+<dl>
+<dt>Type</dt><dd>Knowledge</dd>
+<dt>Updated</dt><dd>2026-12-29</dd>
+<dt>Applies to</dt><dd><ul><li>BIG-IP</li><li>BIG-IP LTM: 21.1.1</li><li>BIG-IP AFM: 21.1.1</li><li>BIG-IP Analytics: 21.1.1</li><li>BIG-IP APM: 21.1.1</li><li>BIG-IP ASM: 21.1.1</li><li>BIG-IP DNS: 21.1.1</li><li>BIG-IP Distributed Cloud Services: 21.1.1</li><li>BIG-IP FPS: 21.1.1</li><li>BIG-IP PEM: 21.1.1</li><li>BIG-IP SSL Orchestrator: 21.1.1</li><li>BIG-IP DDoS Hybrid Defender: 21.1.1</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164750">https://my.f5.com/manage/s/article/K000164750</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>Beginning in BIG-IP 21.1.1, BIG-IP introduces control plane security hardening, including updated SELinux policies for the file system and reduced-privilege operation for several system daemons. The SELinux policy changes may cause some access failures. If a service is running but still failing, check for SELinux denials as part of your initial troubleshooting.</p>
+<h2>Recommended Actions</h2>
+<p>Use the following sections when troubleshooting:</p>
+<ul><li><a href="#verify_enforcement" target="_self">Verify enforcement mode</a></li><li><a href="#search" target="_self">Search for SELinux denials</a></li><li><a href="#review" target="_self">Determine and review the allow rules for denials</a></li><li><a href="#check" target="_self">Check for silent denials (dontaudit)</a></li><li><a href="#disable" target="_self">Disable and enable SELinux enforcement</a></li></ul>
+<h3><a id="verify_enforcement" target="_blank" rel="noreferrer"></a>Verify enforcement mode</h3>
+<p>To check the current SELinux mode, enter the following command:<br><code>getenforce</code></p>
+<p>You should observe an output similar to the following:</p>
+<pre>Enforcing</pre>
+<h3><a id="search" target="_blank" rel="noreferrer"></a>Search for SELinux AVC denials</h3>
+<h4>Using the ausearch command</h4>
+<p><strong>ausearch -m avc</strong> prints every Access Vector Cache (AVC) record in <strong>/var/log/auditd/audit.log</strong>. The output can include the following entries:</p>
+<ul><li><strong>Denial entry</strong>: You may observe entries with <strong>avc: denied</strong>.<br>For example:
+<pre><strong>type=AVC</strong> msg=audit(1566915298.607:32958): <strong>avc: denied</strong> { search } for pid=18966 comm=&quot;ovsdb-server&quot; name=&quot;/&quot; dev=&quot;dm-7&quot; ino=2 scontext=system_u:system_r:openvswitch_t:s0 tcontext=system_u:object_r:f5config_t:s0 tclass=dir permissive=0</pre>
+</li><li><strong>Allow entry</strong>: You may observe entries with <strong>avc: granted</strong>. <br>SELinux permitted the operation. These entries are uncommon and only appear when an explicit auditallow rule exists in the policy for auditing sensitive actions. For example:
+<pre><strong>type=AVC</strong> msg=audit(1239116352.727:311): <strong>avc: granted</strong> { transition } for pid=7687 comm=&quot;bash&quot; path=&quot;/usr/move_file/move_file_c&quot; dev=dm-0 ino=402139 scontext=unconfined_u:unconfined_r:unconfined_t tcontext=unconfined_u:unconfined_r:move_file_t tclass=process</pre>
+</li></ul>
+<p>To search all AVC denials in the audit log, enter:<br><span class="note"><strong>Note</strong>: You can pipe the output from the following command to a file for analysis. For example, enter <strong>ausearch -m ac &gt; /var/tmp/avc_output</strong></span><br><code>ausearch -m avc</code></p>
+<p>To search only recent denials, enter:<br><span class="note"><strong>Note</strong>: The command <strong>ausearch -ts recent </strong>only covers the last 10 minutes, and older denials may have been rotated out of /var/log/auditd/audit.log.</span><br><code>ausearch -m avc -ts recent</code><strong></strong></p>
+<h4>Searching the audit logs directly</h4>
+<p>Alternatively, to search the audit logs directly, use the following:</p>
+<pre>grep -i &quot;denied&quot; /var/log/auditd/audit.log<br>grep -i &quot;avc&quot; /var/log/auditd/audit.log</pre>
+<h3><a id="review" target="_blank" rel="noreferrer"></a>Determine and review the allow rules for denials</h3>
+<p>SELinux follows a default-deny model, where access must be explicitly allowed by policy. To review the allow rules to verify which SELinux denials from the audit logs should be permitted, enter:<br><code>audit2allow -a</code><br>The command reads all SELinux Access Vector Cache (AVC) denial messages from the system audit log <strong>/var/log/auditd/audit.log</strong> and translates them into suggested SELinux allow policy rules that would permit those blocked actions.</p>
+<h4>No output</h4>
+<p>When there is no output, no AVC denials were logged. This may happen when there are indeed no denials or there could be silent denials. In such cases, If an issue still reproduces with no denials logged, you can check for silent dontaudit denials using <strong>semodule -DB</strong>, reproduce, collect logs, and restore with semodule -B. For more information, refer to the <a href="#check" target="_self">Check for silent denials (dontaudit)</a> section).</p>
+<h4>Output exists</h4>
+<p>When there is output, you may observe entries similar to the following:</p>
+<pre>#============= openvswitch_t ==============<br>allow openvswitch_t f5config_t:dir search;<br>allow openvswitch_t f5filestore_t:dir search;</pre>
+<p>In this example, SELinux denied or blocked 2 attempts from the Open vSwitch process to traverse the directories labelled <strong>f5config_t</strong> and <strong>f5filestore_t</strong>.</p>
+<p>Correlate the allow rule to the denial entries by using the following command syntax:</p>
+<p><code>ausearch -m avc --subject &lt;subject&gt; --object &lt;object&gt; -i</code></p>
+<p>For example, enter the following command:</p>
+<pre>ausearch -m avc --subject openvswitch_t --object f5config_t -i</pre>
+<h3><a id="check" target="_blank" rel="noreferrer"></a>Check for silent denials (dontaudit)</h3>
+<p>Occasionally, SELinux blocks an action without logging it, to prevent log spam. These are called dontaudit rules. If a service fails with a permission error, standard permissions look correct, and ausearch shows nothing, temporarily disable the dontaudit rules to surface hidden denials. This keeps SELinux in Enforcing mode — it does not reduce protection.</p>
+<p><span class="warning"><strong>Important</strong>: Disabling dontaudit rules is a diagnostic step only. Re-enable them with sudo semodule -B as soon as you have collected the information you need. Enabling permissive mode should be your last diagnostic resort, used only after checking logs and standard Linux permissions has failed to clarify the issue.</span></p>
+<p>To do so, perform the following:</p>
+<ol><li>To disable the dontaudit rules enter:<br><code>sudo semodule -DB</code></li><li>Reproduce the error, then check for denials by entering the following command:<br><code>ausearch -m avc -ts recent</code></li><li>Re-enable the dontaudit rules after collecting the denial information, to keep logs clean:<br><code>sudo semodule -B</code></li></ol>
+<h3><a id="disable" target="_blank" rel="noreferrer"></a>Disable and enable SELinux enforcement</h3>
+<p>Follow these steps during any debug session that uses setenforce 0:</p>
+<ol><li>Run <strong>setenforce 0</strong> only after confirming that the debug steps above show SELinux is blocking the access.</li><li>Reproduce the failure with enforcement disabled and collect the complete AVC denial block.</li><li>Run <strong>setenforce 1</strong> immediately after collecting the information you need.</li><li>Verify that <strong>getenforce</strong> returns <strong>Enforcing</strong>.</li><li>Contact F5 Support with the full AVC block when a policy needs to be corrected.</li></ol>
+<p><span class="warning"><strong>Important</strong>: Disabling SELinux enforcement removes a critical layer of system protection. Use this workaround only when you need to confirm whether SELinux is causing a failure. Restore enforcement immediately after debugging is complete. See Restoring SELinux enforcement below.</span></p>
+<p>To temporarily disable SELinux enforcement for the current boot session, enter:<br><code>setenforce 0</code></p>
+<p>The <strong>setenforce 0</strong> state does not survive a reboot. It disables SELinux enforcement for the current session only and does not change the persistent configuration. Do not reboot the system while enforcement is disabled unless you have first restored it or confirmed that <strong>/etc/selinux/config</strong> still specifies <strong>SELINUX=enforcing</strong>.</p>
+<p><span class="warning"><strong>Important</strong>: Do not set SELinux to permissive mode through a persistent configuration, as it could leave the system unprotected even after reboots and upgrades.</span></p>
+<p>To restore SELinux enforcement, enter:<br><code>setenforce 1</code></p>
+<p>Confirm that enforcement is active before continuing, by entering:</p>
+<p><code>getenforce</code></p>
+<p>You should observe an output similar to the following:</p>
+<pre>Enforcing</pre>
+<h2>Additional Information</h2>
+<h3><a id="report" target="_blank" rel="noreferrer"></a>Reporting issues</h3>
+<p>You can contact F5 Support when you find SELinux denial entries indicate a policy gap rather than a functional problem in the affected component.</p>
+<p>Review the AVC output to determine whether the denial is a policy gap or a functional problem. From the output of the <strong>ausearch -m avc</strong> command the most useful fields are:</p>
+<ul style="list-style-type: disc;"><li>scontext: the source security context (the process)</li><li>tcontext: the target security context (the resource being accessed)</li><li>tclass: object class (file, socket, etc.)</li><li>The specific permission denied</li><li>Process name and target path</li></ul>
+<p>Inspect the key AVC fields as listed above and validate with a temporary Permissive-mode check (<strong>setenforce 0,</strong> then immediately restore with setenforce 1). If the functionality works in SELinux permissive mode but fails in enforcing mode, it&#39;s a strong indication of an SELinux policy gap. Most such issues show &quot;Permission denied&quot; errors in the logs.</p>
+<ul><li>Likely Policy gap:
+<ul><li>A legitimate BIG-IP daemon (scontext) is performing an expected operation for a supported feature on an expected resource (tcontext, e.g., f5filestore_t, f5config_t) or a mislabeled file (default_t / unlabeled_t).</li><li><strong>audit2allow -w -a</strong> reports Missing type enforcement (TE) allow rule.</li><li>The issue resolves immediately when temporarily tested in Permissive mode (setenforce 0).</li></ul>
+For example, the following message shows, <strong>ovsdb-server (openvswitch_t)</strong> legitimately needs <strong>{ read open } </strong>access to a certificate in <strong>f5filestore_t</strong>.
+<pre>type=AVC msg=audit(1566915298.607:32958): avc: denied { read open } for pid=18966 comm=&quot;ovsdb-server&quot; name=&quot;myCert_2468_1&quot; dev=&quot;dm-7&quot; ino=41205 scontext=system_u:system_r:openvswitch_t:s0 tcontext=system_u:object_r:f5filestore_t:s0 tclass=file permissive=0</pre>
+</li><li>Likely Functional problem:
+<ul><li>A process is attempting an unexpected or invalid operation (e.g. writing logs or temp files into <strong>/etc</strong> or a read-only system directory due to misconfiguration or a fallback code path). </li><li>The failure still occurs even in Permissive mode (<strong>setenforce 0</strong>), meaning the AVC denial is a secondary symptom rather than the root cause.</li></ul>
+For example, the following messages shows, <strong>mcpd</strong> should not write log files directly into <strong>/etc</strong> (etc_t); you should verify the configured paths, standard Linux permissions, and <strong>/var/log/ltm </strong>first.
+<pre>type=AVC msg=audit(1735344120.112:8841): avc: denied { write } for pid=24109 comm=&quot;mcpd&quot; name=&quot;debug.log&quot; dev=&quot;dm-0&quot; ino=1024 scontext=system_u:system_r:f5mcpd_t:s0 tcontext=system_u:object_r:etc_t:s0 tclass=file permissive=0</pre>
+</li></ul>
+<h4>What to include when reporting a policy gap with F5 Support</h4>
+<p>Include the complete AVC block together with the system&#39;s QKview when you report an issue:</p>
+<ul><li>the complete AVC block from the output of <strong>ausearch -m avc</strong> command. Refer to <a href="#search" target="_self">Search for SELinux AVC denials</a>.</li><li>the output of <strong>audit2allow -a</strong> Refer to <a href="#review" target="_self">Determine and review the allow rules for denials</a>.</li><li>the system&#39;s QKview</li></ul>
+<p>If you identify an SELinux denial that appears to be a policy gap rather than a functional problem in the affected component, contact F5 support with the relevant component and include the complete AVC block from the audit log.</p>
+</article>
+</body>
+</html>

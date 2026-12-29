@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000158843: The mcpd daemon goes down with the “Unable to encrypt application variable” error in the SNMP configuration</title>
+<meta name="description" content="Support Solution: The mcpd daemon goes down with the “Unable to encrypt application variable” error in the SNMP configuration — The mcpd daemon enters a restart loop after changes are made to the SNMP configuration object. This typically occurs after copying an SNMP configuration from another BIG-IP system.">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000158843">
+</head>
+<body>
+<header>
+<h1>K000158843: The mcpd daemon goes down with the “Unable to encrypt application variable” error in the SNMP configuration</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Updated</dt><dd>2026-12-29</dd>
+<dt>Applies to</dt><dd><ul><li>BIG-IP</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000158843">https://my.f5.com/manage/s/article/K000158843</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>The mcpd daemon enters a restart loop after changes are made to the SNMP configuration object. This typically occurs after copying an SNMP configuration from another BIG-IP system.</p>
+<p>The /var/log/ltm file contains error messages similar to the following:</p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">Dec 11 07:59:23 &lt;HOSTNAME&gt; err mcpd[&lt;PID&gt;]: 0107102b:3: Master Key decrypt failure - decrypt failure - final</span><br><span style="font-family: &#39;courier new&#39;, courier, monospace;">Dec 11 07:59:23 &lt;HOSTNAME&gt; notice mcpd[&lt;PID&gt;]: 01071029:5: Master decrypt final</span><br><span style="font-family: &#39;courier new&#39;, courier, monospace;">Dec 11 07:59:23 &lt;HOSTNAME&gt; notice mcpd[&lt;PID&gt;]: 01071027:5: Master key OpenSSL error: &lt;THREAD_ID&gt;:error:02001002:system library:fopen:No such file or directory:bss_file.c:175:fopen(&#39;&#39;,&#39;r&#39;)</span><br><span style="font-family: &#39;courier new&#39;, courier, monospace;">Dec 11 07:59:23 &lt;HOSTNAME&gt; notice mcpd[&lt;PID&gt;]: 01b00001:5: Processed value is empty: class name (&lt;user&gt;) field name ()</span><br><span style="font-family: &#39;courier new&#39;, courier, monospace;">Dec 11 07:59:23 &lt;HOSTNAME&gt; err mcpd[&lt;PID&gt;]: 01071684:3: Unable to encrypt application variable (/Common/&lt;OBJECT_NAME&gt; auth_password &lt;user&gt; /Common/snmpd).</span></p>
+<p><span style="color: #15891f;"><em><strong>Note</strong>: This log message is a general indicator and may not be limited to the specific issue discussed in this solution article.</em></span></p>
+<h2>Environment</h2>
+<ul><li>BIG-IP or BIG-IQ with SNMP trap configuration</li></ul>
+<h2>Cause</h2>
+<p>It is possible to enter a Secure Vault-encrypted value, which is Base64-encoded, as a password in the SNMP trap configuration. For example:</p>
+<p><span style="background-color: #f1f1f1;">tmsh modify sys snmp communities replace-all-with { &lt;COMMUNITY_OBJECT&gt; { community-name &lt;user&gt; } } traps replace-all-with { &lt;TRAP_OBJECT&gt; { security-name &lt;user&gt; privacy-protocol aes security-level auth-privacy auth-protocol sha version 3 host &lt;IP_ADDRESS&gt; privacy-password &lt;REDACTED&gt; auth-password $M$dQ$Ey5j/ACKg1aaynT6DQ11/ww= } }</span></p>
+<p>When initially added to the configuration, or copied directly from another BIG-IP system into bigip_base.conf, the value $M$dQ$Ey5j/ACKg1aaynT6DQ11/ww= may be interpreted as a literal string. When the configuration is subsequently read, the syntax indicates that the value is encrypted, causing BIG-IP to attempt to decrypt it using its local master key. Because the encrypted value was generated on a different BIG-IP system, the local master key cannot decrypt it, and configuration validation fails.</p>
+<p>In other words, the configuration may be accepted when it is first added or copied. However, the next time the configuration is loaded, mcpd may fail to start because BIG-IP attempts to interpret and decrypt the supplied password as an encrypted value.</p>
+<p>Synchronizing this configuration may also immediately affect the HA peer.</p>
+<h2>Recommended Actions</h2>
+<p>Do not use Secure Vault-encrypted password strings when configuring SNMP traps.</p>
+<p>If a device is currently inoperative because of this issue:</p>
+<ol><li>Create a backup copy of /config/bigip_base.conf.</li><li>Manually edit /config/bigip_base.conf and remove the affected SNMPv3 users and traps.</li><li>If the system does not recover automatically, restart mcpd or reboot the device once.</li></ol>
+<p>After the system recovers, you can manually reconfigure the SNMP traps using tmsh. Enter the password in plaintext when running the configuration command. BIG-IP will automatically encrypt the password before storing it in bigip_base.conf.</p>
+<h2>Additional Information</h2>
+<p>The issue also affects BIG-IQ because SNMP configuration is managed in the same way as on BIG-IP.</p>
+</article>
+</body>
+</html>
