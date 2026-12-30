@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164795: P+ statistics are not getting updated on i15820-DF suspect ID2131861 17.5.1.3	0.431.19-Engineering Hotfix</title>
+<meta name="description" content="Support Solution: P+ statistics are not getting updated on i15820-DF suspect ID2131861 17.5.1.3	0.431.19-Engineering Hotfix — Virtual server statistics (tmsh show ltm virtual &lt;name&gt; raw)">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164795">
+</head>
+<body>
+<header>
+<h1>K000164795: P+ statistics are not getting updated on i15820-DF suspect ID2131861 17.5.1.3	0.431.19-Engineering Hotfix</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Updated</dt><dd>2026-12-29</dd>
+<dt>Applies to</dt><dd><ul><li>BIG-IP</li><li>BIG-IP LTM: 17.5.1</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164795">https://my.f5.com/manage/s/article/K000164795</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>On BIG-IP LTM systems running 17.5.1.x, statistics stop updating. Affected areas include:</p>
+<ul><li>Virtual server statistics (<span style="background-color: #f1f1f1;">tmsh show ltm virtual &lt;name&gt; raw</span>)</li><li>Client-SSL profile statistics, such as session cache counters (<span style="background-color: #f1f1f1;">tmsh show ltm profile client-ssl &lt;name&gt;</span>)</li><li>Pool member and RST cause statistics (<span style="background-color: #f1f1f1;">tmsh show net rst-cause</span>)</li><li>Connection-per-second counters (<span style="background-color: #f1f1f1;">tmsh show sys performance</span>)</li></ul>
+<p>Symptoms can include unchanging statistics (for example, all zeros), sudden traffic spikes, negative counter values, and gaps in performance graphs.</p>
+<p>When <strong>merged</strong> debug logging is enabled, the following message appears in <strong>/var/log/ltm</strong>:</p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">debug merged[&lt;pid&gt;]: &lt;id&gt;: remerge detected generation change : merge delayed</span></p>
+<h2>Environment</h2>
+<ul><li>Product: BIG-IP LTM</li><li>Version: 17.5.1.x</li><li>Configurations with frequent statistics data structure changes, such as:
+<ul><li>Frequent creation or modification of virtual servers or other configuration objects</li><li>Frequent spawning and reaping of processes, such as a large number of external monitors</li><li>iRules that frequently use the <strong><span style="background-color: #f1f1f1;">SSL::profile</span></strong> command</li><li>A large configuration file, which slows the merge process</li></ul>
+</li></ul>
+<h2>Cause</h2>
+<p>Frequent changes to the underlying statistics data structures can cause the <strong>merged</strong> process to fail to merge statistics while internally recording the merge as successful. An internal counter then falls out of sync with the statistics snapshot files on disk, and <strong>merged</strong> erroneously deletes snapshot files in <strong>/shared/tmstat/snapshots</strong>. Statistics fail to update until <strong>merged</strong> rebuilds the snapshot files.</p>
+<p>F5 has identified this issue as ID2131861. A fix is available in a later release. This fix prevents the incorrect success of snapshot creation. It does not prevent snapshot creation failures that can still occur under heavy configuration churn.</p>
+<h2>Answer/Recommended Actions</h2>
+<p><strong>Confirm the symptom:</strong></p>
+<ol><li>Check the <strong>merged</strong> log for the message <em>remerge detected generation change : merge delayed</em>:<br><span style="background-color: #f1f1f1;">grep &quot;remerge detected generation change&quot; /var/log/ltm*</span></li><li>Verify the snapshot directory:<br><span style="background-color: #f1f1f1;">ls -l /shared/tmstat/snapshots</span></li></ol>
+<p><strong>Temporary recovery (schedule in a maintenance window):</strong></p>
+<ol><li>Restart the <strong>merged</strong> service:<br><span style="background-color: #f1f1f1;">tmsh restart sys service merged</span></li><li>This forces <strong>merged</strong> to re-check the files and rebuild the snapshot directory. Statistics may resume temporarily. This is not an official workaround, and the effect may not persist. Restarting <strong>merged</strong> does not affect traffic processing.</li></ol>
+<p><strong>Permanent resolution:</strong></p>
+<ul><li>Upgrade to a release that includes the fix for ID2131861. If a suitable release is not available, contact F5 Support to request an Engineering Hotfix.</li></ul>
+<p><strong>Reduce the risk of recurrence:</strong></p>
+<ul><li>Reduce the frequency of configuration changes, and batch changes where possible.</li><li>Reduce the use of the <strong><span style="background-color: #f1f1f1;">SSL::profile</span></strong> command in iRules.</li><li>Reduce the number or frequency of processes spawned by the system, such as external monitors.</li><li>Optionally, use the <strong>slow_merge</strong> merge method. This increases system CPU utilization while merging statistics and disables <strong>tmstat</strong> snapshots, which may limit F5 Support&#39;s ability to troubleshoot. Validate this in your environment before applying it:<br><p><span style="font-family: &#39;courier new&#39;, courier, monospace;">tmsh modify sys db merged.method value slow_merge</span></p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">tmsh modify /sys db merged.merge.interval value &quot;2&quot;</span></p>
+</li></ul>
+<p><strong>Enable debug logging for <strong>merged</strong> (optional, for data collection):</strong></p>
+<p><span style="background-color: #f1f1f1;">tmsh modify sys db log.merged.level value debug</span></p>
+<p>Revert the setting explicitly after data collection:</p>
+<p><span style="background-color: #f1f1f1;">tmsh modify sys db log.merged.level value warning</span></p>
+<p>Debug logging of <strong>merged</strong> records only merge start, success, or failure. F5 does not guarantee zero performance impact.</p>
+<h2>Additional Information</h2>
+<ul><li>The <strong>merged</strong> process integrates statistical data at defined intervals. If <strong>merged</strong> is not running, statistical data is not available for system utilities or graphs. See K48615077.</li><li>Expected behavior: statistics update continuously while <strong>merged</strong> is running and snapshot files are present in <strong>/shared/tmstat/snapshots</strong>.</li><li>Unexpected behavior: statistics remain static, <strong>merged</strong> logs <em>merge delayed</em> messages, and snapshot files are missing from <strong>/shared/tmstat/snapshots</strong>.</li></ul>
+</article>
+</body>
+</html>
