@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164725: SSL connection mirroring with PQC hybrid group does not work.</title>
+<meta name="description" content="Support Solution: SSL connection mirroring with PQC hybrid group does not work. — When SSL connection mirroring is enabled and PQC hybrid group is negotiated (e.g., key_share X25519MLKEM768), HA STANDBY peer may generate errors as shown below. And mirrored connection record on HA…">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164725">
+</head>
+<body>
+<header>
+<h1>K000164725: SSL connection mirroring with PQC hybrid group does not work.</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Updated</dt><dd>2027-01-01</dd>
+<dt>Applies to</dt><dd><ul><li>BIG-IP</li><li>BIG-IP LTM: 21.1.X, 17.5.X, 21.1.0, 17.5.1, 17.5.0</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164725">https://my.f5.com/manage/s/article/K000164725</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>When SSL connection mirroring is enabled and PQC hybrid group is negotiated (e.g., key_share X25519MLKEM768), HA STANDBY peer may generate errors as shown below. And mirrored connection record on HA STANDBY peer may not be created.</p>
+<p> </p>
+<p><span style="font-family: &#39;courier new&#39;, courier, monospace;">Dec 17 10:18:59 bigip1.local warning tmm[20036]: 01260009:4: (null connflow): Connection error: ssl_basic_crypto_cb:XXX: alert(20) Decryption error</span><br><span style="font-family: &#39;courier new&#39;, courier, monospace;">Dec 17 10:18:59 bigip1.local warning tmm[20036]: 01260009:4: 10.1.1.60:48534 -&gt; 10.1.1.194:443: Connection error: hud_ssl_handler:XXX: alert(20) codec alert</span><br><span style="font-family: &#39;courier new&#39;, courier, monospace;">Dec 17 10:19:05 bigip1.local warning tmm[20036]: 01260013:4: SSL Handshake failed for TCP 10.1.1.60:48534 -&gt; 10.1.1.194:443</span></p>
+<p> </p>
+<p>Here is example configuration. On cipher-rule, &quot;dh-groups X25519MLKEM768&quot; is specifically configured, so that PQC hybrid group is negotiated. When client connects to this virtual server <span style="text-decoration: underline;"><strong>and then failover happens</strong></span>, new HA ACTIVE unit does not take over connection although traffic with PQC hybrid group was well being processed by original HA ACTIVE unit.</p>
+<pre class="language-markup" style="background: #efefef;padding: 8px;display: block;border: 1px solid rgb(204, 204, 204);overflow-x: auto;"><code>ltm virtual tls13_MLKEM768_vs {
+    destination 10.1.1.194:https
+    ip-protocol tcp
+    mask 255.255.255.255
+    mirror enabled
+    pool http_pool
+    profiles {
+        clientssl_tls13_MLKEM768 {
+            context clientside
+        }
+        tcp { }
+    }
+    serverssl-use-sni disabled
+    source 0.0.0.0/0
+    source-address-translation {
+        pool my_snatpool
+        type snat
+    }
+    translate-address enabled
+    translate-port enabled
+}
+ltm profile client-ssl /Common/clientssl_tls13_MLKEM768 {
+    app-service none
+    cache-size 0
+    cert /Common/web405.f5ss.local
+    cert-key-chain {
+        web405.f5ss {
+            cert /Common/web405.f5ss.local
+            key /Common/web405.f5ss.local
+        }
+    }
+    cipher-group /Common/cipher-group_tls13_MLKEM768
+    ciphers none
+    defaults-from /Common/clientssl-legacy
+    inherit-ca-certkeychain true
+    inherit-certkeychain false
+    key /Common/web405.f5ss.local
+    options { dont-insert-empty-fragments no-ssl no-tlsv1.1 no-tlsv1.2 no-tlsv1 }
+}
+ltm cipher group /Common/cipher-group_tls13_MLKEM768 {
+    allow {
+        /Common/cipher-rule_tls13_MLKEM768 { }
+    }
+}
+ltm cipher rule /Common/cipher-rule_tls13_MLKEM768 {
+    cipher TLSV1_3
+    dh-groups X25519MLKEM768
+}
+sys db statemirror.queuelen {
+    value &quot;268435456&quot;
+}
+sys db statemirror.secure {
+    value &quot;enable&quot;
+}
+sys db statemirror.verify {
+    value &quot;enable&quot;
+}</code></pre>
+<p> </p>
+<h2>Environment</h2>
+<ul><li>SSL connection mirroring.</li><li>PQC hybrid group is configured and negotiated.</li></ul>
+<p> </p>
+<h2>Cause</h2>
+<p><span style="text-decoration: underline;"><a href="https://cdn.f5.com/product/bugtracker/ID2792521.html" target="_blank" rel="noopener noreferrer">Bug ID2792521</a></span>.</p>
+<p> </p>
+<h2>Answer/Recommended Actions</h2>
+<p>Use non-PQC dh-groups. Here is an example cipher rule/group configuration which allows FFDHE4096 dh-group only. </p>
+<pre class="language-markup" style="background: #efefef;padding: 8px;display: block;border: 1px solid rgb(204, 204, 204);overflow-x: auto;"><code>ltm cipher rule cipher-rule_tls13_nonPQC {
+    cipher TLSV1_3
+    dh-groups FFDHE4096
+}
+ltm cipher group cipher-group_tls13_nonPQC {
+    allow {
+        cipher-rule_tls13_nonPQC { }
+    }
+}
+
+root@(bigip1)(cfg-sync In Sync)(Active)(/Common)(tmos)# show ltm cipher group cipher-group_tls13_nonPQC
+
+---------------------------
+Ltm::Cipher::Group
+---------------------------
+Name                         cipher-group_tls13_nonPQC
+Cipher Result                TLS13-AES128-GCM-SHA256/TLS1.3:TLS13-AES256-GCM-SHA384/TLS1.3:TLS13-CHACHA20-POLY1305-SHA256/TLS1.3:TLS13-AES128-CCM-SHA256/TLS1.3:TLS13-AES128-CCM8-SHA256/TLS1.3
+DH-Groups Result             FFDHE4096
+Signature Algorithms Result  RSA-PKCS1-SHA256:RSA-PSS-SHA256:ECDSA-SHA256:RSA-PKCS1-SHA384:RSA-PSS-SHA384:ECDSA-SHA384:RSA-PKCS1-SHA512:RSA-PSS-SHA512:ECDSA-SHA512
+
+
+root@(bigip1)(cfg-sync In Sync)(Active)(/Common)(tmos)#</code></pre>
+<p> </p>
+<p><span style="color: #15891f;"><em><strong>Note</strong>: Depending on client/server requirement or security policy, other cipher rules/groups configuration may be preferred.</em></span></p>
+<p> </p>
+<h2>Additional Information</h2>
+<p>None.</p>
+<p> </p>
+</article>
+</body>
+</html>

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K000164821: BIG-IP VE on Azure Restarts Caused by Host-Initiated Graceful Shutdown Requests</title>
+<meta name="description" content="Support Solution: BIG-IP VE on Azure Restarts Caused by Host-Initiated Graceful Shutdown Requests — BIG-IP Virtual Edition (VE) instances on Microsoft Azure, deployed as Standalone or an Active/Active pair, restart unexpectedly and interrupt production traffic. Logs show that each VM received a…">
+<link rel="canonical" href="https://my.f5.com/manage/s/article/K000164821">
+</head>
+<body>
+<header>
+<h1>K000164821: BIG-IP VE on Azure Restarts Caused by Host-Initiated Graceful Shutdown Requests</h1>
+<dl>
+<dt>Type</dt><dd>Support Solution</dd>
+<dt>Updated</dt><dd>2027-01-01</dd>
+<dt>Applies to</dt><dd><ul><li>BIG-IP</li></ul></dd>
+<dt>Source</dt><dd><a href="https://my.f5.com/manage/s/article/K000164821">https://my.f5.com/manage/s/article/K000164821</a></dd>
+</dl>
+</header>
+<hr>
+<article>
+<h2>Description</h2>
+<p>BIG-IP Virtual Edition (VE) instances on Microsoft Azure, deployed as Standalone or an Active/Active pair, restart unexpectedly and interrupt production traffic. Logs show that each VM received a graceful shutdown request from the Azure/Hyper-V host, so the restarts were externally triggered and not caused by a BIG-IP fault.</p>
+<p>Log messages observed around the restart:</p>
+<ul><li style="font-style: italic;font-weight: bold;"><strong><em>tsconfd ... mcpmsg_nonblocking_receive returned 16908291</em></strong></li><li style="font-style: italic;font-weight: bold;"><strong><em>tsconfd ... check_mcpd_msg returned 1, action is exit!</em></strong></li><li style="font-style: italic;font-weight: bold;"><strong><em>asmcsd ... Failed to perform daemon tasks (hb + mcp)- terminating</em></strong></li></ul>
+<p>These messages are downstream effects of <strong>mcpd</strong> shutting down, not the cause.</p>
+<h2>Environment</h2>
+<ul><li><strong>Platform:</strong> BIG-IP VE on Microsoft Azure</li><li><strong>Deployment:</strong> Standalone or part of HA Peer configuration</li><li><strong>Recent changes: </strong>None reported on the BIG-IP, network, Azure, or application</li></ul>
+<h2>Cause</h2>
+<p>The restarts were triggered by graceful shutdown requests from the Azure/Hyper-V host. The BIG-IP software did not initiate them.</p>
+<p>Log sequence on each device:</p>
+<ul><li>Hyper-V host issues a shutdown request: <strong><em>kernel: hv_utils: Shutdown request received - graceful shutdown initiated</em></strong> (about 2 seconds before the guest shutdown)</li><li>Guest shutdown begins: <strong><em>logger: shutting down for system shutdown on behalf of root</em></strong></li><li>mcpd receives signal 15 (SIGTERM): <strong><em>mcpd: 01070007:5: Received shutdown signal 15.</em></strong></li><li>Incase of having ASM Module, you may see ASM daemons exit, and <strong>tsconfd </strong>and <strong>asmcsd </strong>report errors as <strong>mcpd </strong>goes down</li></ul>
+<p>Analysis of the QKview files found no core files, OOM conditions, kernel panics, hung tasks, disk-pressure issues, in-guest reboot or halt commands, or Azure live-migration or VF-removal signatures.</p>
+<p>The Azure-side trigger (the user, automation, or platform event that initiated each shutdown) is unknown at the time of publication.</p>
+<h2>Answer/Recommended Actions</h2>
+<p>Because the shutdown originated outside BIG-IP, investigate the Azure side first:</p>
+<p><strong>1-</strong> Review the <strong>Azure Activity Log </strong>and <strong>Resource Health</strong> for each VM around the time of the restarts. Identify the operation name and caller (maintenance, user action, or automation).</p>
+<p><strong>2-</strong> Check whether Azure issued a <strong>Planned Maintenance</strong> or <strong>Scheduled Events</strong> notice (Reboot, Redeploy, or Freeze), or a host update, for these VMs.</p>
+<p><strong>3-</strong> Check for the following items targeting these VMs:</p>
+<ul><li>Auto-shutdown schedules</li><li>Azure Automation or Logic App runs</li><li>Azure Update Manager patching</li></ul>
+<p>A timer could explain a staggered restart pattern across the pair. </p>
+<p><strong>To reduce the impact of future host-initiated restarts:</strong></p>
+<ul><li>Consider an <strong>Active/Standby</strong> HA design instead of <strong>Active/Active</strong>. In <strong>Active/Active</strong>, a peer failure does not fail over automatically, so a failed unit can interrupt traffic. <strong>Active/Standby</strong> lets the peer take over.</li></ul>
+<h2>Additional Information</h2>
+<p>When reviewing logs, match the host-side shutdown request timestamp against the guest-side <strong>mcpd </strong>signal 15 entry. The host request precedes the guest shutdown, which identifies the external trigger.</p>
+</article>
+</body>
+</html>
